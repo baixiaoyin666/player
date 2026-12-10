@@ -2,9 +2,28 @@
 // the advanced runtime),
 // shared code in chunks. The runtime is the site's own (../src/runtime): one source, built here, never copied. three
 // and three-vrm are the page's (optional peer dependencies), imported by vrm.js only.
+// The optional import entry (import.js) is built by a second pass of its own, `vite build --mode import`, into the same
+// dist/: built with the others, the code it shares with the core (the zip reader, the format) would leave index.js for
+// chunks of its own and change the core entry. On its own it keeps a copy of that code, and the error class stays in the
+// one errors chunk, so a LivLivError from either entry is the same class.
 import { defineConfig } from 'vite'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => mode === 'import' ? {
+  build: {
+    outDir: 'dist',
+    emptyOutDir: false,
+    target: 'es2022',
+    minify: true,
+    lib: { entry: { import: 'src/import.ts' }, formats: ['es'] },
+    rollupOptions: {
+      output: {
+        chunkFileNames: 'chunks/[name]-[hash].js',
+        minify: true,
+        manualChunks: (id) => (id.endsWith('/src/errors.ts') ? 'errors' : undefined),
+      },
+    },
+  },
+} : {
   build: {
     outDir: 'dist',
     emptyOutDir: true,

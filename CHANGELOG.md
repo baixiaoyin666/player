@@ -1,13 +1,31 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
 Soft parts: regions of a character that move on their own. Animal ears that swing and twitch, cheeks a pointer
-presses and pulls, and soft masses that sway with the body. A page written for 0.6 needs no change, and a model without
-`rig.parts` plays exactly as before.
+presses and pulls, and soft masses that sway with the body. Parts the viewer switches on and off (toggles), new
+effects a model turns on, and lip sync from a clip's text. A page written for 0.6 needs no change. A model that uses
+none of format 4.3's additions plays exactly as with 0.6.2: on 33 models, 40 frames each, every pixel is the same.
 
 ### New
 
+- **Toggles** (format 4.3): parts the viewer switches on and off, apart from the expressions (a hat, glasses, another
+  eye highlight). A model declares its slots in `toggles` and each layer of one names it in `layer.toggle` (`"!<id>"`:
+  shown while the slot is off), whatever the layer's role; a slot fades in or out in 0.18 s (on a paused player it
+  switches at once), and one switched on in a group switches the others off. `player.model.toggles` lists them (`id`, `group`, `defaultOn`, `label` in the player's language, `labels`,
+  `hotkey`), `player.toggles` says which are on, `player.setToggles({ hat: false })` switches them, and a recorded pose
+  carries them (`PlaybackPose.toggles`). A toggle layer's `show: { "x_toggle": 1 }` keeps it hidden in players before
+  0.7, which would draw every variant at once (FORMAT.md §7).
+- **Effects** (format 4.3), off unless the model's `tuning` or `setTuning` turns them on: `lashBounce` (the lashes'
+  bounce at the end of a blink), `shading` (light and shade as the head and body turn), `bangsShadow` (the bangs'
+  shadow on the forehead), `relief` (depth as the head turns: the face's, and the shoulders' twist), `fullBodyWave` (a
+  full-body model's hem and waist), `hairWave` (the hair's sides move on their own), `talkCoupling` (eyes, brows and
+  cheeks move with the mouth while talking), `eyeJelly` (the eyes' give when the head moves fast), each 1 at its
+  designed strength and 1.5 at most, and `eyeShine`, a switch (the eye highlights follow the gaze and twinkle on a model
+  without hair chains too). None plays on a mascot. With all of them on a frame takes 15–32 % more CPU than without.
+- **`brow_style`** (format 4.3): the neutral brows' opacity where they cross the bangs, and a bend at their inner end,
+  middle and outer end.
+- **`getAnchor('eyes' | 'crown')`**: where the eyes' centre or the crown was drawn, on LivLiv, PNG and VRM characters.
 - **Soft parts** (`rig.parts`, format 4.3): regions of the picture that move on their own, added to a character after
   it is built and changing no image. Every layer in a region moves alike, so what a build paints behind it moves with
   it and nothing under it shows. Three kinds (see [API.md](API.md#soft-parts) and
@@ -40,8 +58,11 @@ presses and pulls, and soft masses that sway with the body. A page written for 0
   `player.model.parts` lists the parts a model has, so a page offers the settings only where they do something.
 - **`partsSeed`** (a `Player` option, and `player.partsSeed` for the next load): the ears twitch at the same moments and a
   touch reaction's `expressions` draw the same on every run, for tests and recordings.
-- **Format 4.3**: `rig.parts` and `tuning.parts`, `parts_ear`, `parts_cheek`, `parts_mass` in the schema (in a v3 file,
-  `partsEar`, `partsCheek`, `partsMass`). Readers up to 0.6.1 ignore them and draw the same picture, the parts still.
+- **Format 4.3**: `rig.parts` and `tuning.parts`, `parts_ear`, `parts_cheek`, `parts_mass` (in a v3 file, `partsEar`,
+  `partsCheek`, `partsMass`); `toggles`, `layer.toggle`, `toggle_show` and the feature `toggles`; `brow_style`; the
+  effects in `tuning` (`lash_bounce`, `shading`, `bangs_shadow`, `relief`, `full_body_wave`, `hair_wave`,
+  `talk_coupling`, `eye_jelly`, `eye_shine`). Readers up to 0.6.2 ignore them and draw the same picture: the parts
+  still, the layers of a slot that is on hidden, no effects.
 - `@livliv-dev/player/runtime`: `readParts`, `partsGain` and `PART_KINDS` with their types (`Part`, `Ear`, `Cheek`, `Mass`, `TouchReaction`, …); on `Puppet`, `parts`,
   `partsSeed`, `touch()`, `touching`, `touchAt`, `touchReaction` and `touchReactionShown`; `LivelyIdle.hold`, which a
   page driving the runtime itself sets from `puppet.touching` each frame.
@@ -55,21 +76,62 @@ presses and pulls, and soft masses that sway with the body. A page written for 0
 - **`expressions[].hotkey`**: a LivLiv model's suggested key for each expression (format 4's `hotkey`, "1" to "9"), on
   `player.expressions`, only where the model names one; an entry without one is exactly as before. The player has no
   hotkeys of its own: to stream with them, see [VTuber Stage](https://github.com/livliv-dev/vtuber-stage).
+- **Lip sync from the text** (Chinese for now): `speech.say(clip, { text })` lays the line's syllables onto its sound.
+  The mouth makes each syllable's vowel: round for o and u; i and e spread the lips only briefly in the middle of the
+  vowel (40-80 ms) and not twice in a row, the mouth half open around it. The lips shut for 70 ms before b, p, m and f.
+  Where the line does not fit its sound (another line, another reading), the mouth follows the sound alone, as without
+  text: on Chinese lines from voices it was not tuned on, 94 % of right lines were used and 83 % of wrong ones refused.
+  Used when all of the clip's sound is in before it is heard (a file decoded whole, a `Blob`, a WAV that downloads
+  faster than it plays), for clips of up to 20 s; a clip decoded whole is worked out before it is scheduled. Numbers
+  and clock times are read out; a line with a word in Latin letters is left to the sound. The readings come from
+  Unicode CLDR's; the reader and its table (17 KB gzipped) load the first time Chinese text comes. Without `text`
+  nothing changes, and nothing more is downloaded.
+- `say(clip, options)`: `SayOptions` is the hooks as before plus `text`, `lang` (BCP 47; text with Chinese characters
+  and no kana counts as Chinese when there is none) and `syllables` (a line's own, for a reading of yours or another
+  language). `syllablesOf(text, lang)` gives them, to look at or change first; `Syllable` and `Vowel` are their types.
+- **`maxFrameRate`** (an option, and a property on every kind of player): draws at most that many frames a second.
+  `30` on a 60 Hz screen draws every other frame, about half the work; the motion keeps to the clock. Without it the
+  player draws every frame the screen shows, as before.
+- **`@livliv-dev/player/import`** (experimental): an optional entry (about 39 KB gzipped; the core entry is byte for
+  byte the same) that turns a layered character made with another tool into a LivLiv model and plays it on `Player`:
+  `loadAny(player, source)`, `importModel(source, options)`, `packLivLiv(imported)`, `detectFormat(files)`. It reads
+  part lists (`rig.json`, `rig_manifest.json`, `rig_config.json`, `manifest.json`, `project.json`) with their part
+  PNGs, `model.js` descriptors (as data, never run), `.k2d` and `.mbtk` packs, layered `.psd` files, and folders or ZIPs
+  of part PNGs. The page `example/import.html` tries it; `scripts/import-to-livliv.mjs` converts from the command line.
 
 ### Changed
 
+- **Lip sync: the mouth shuts on m, n and ng** in speech clips (`createSpeech`) without text, from the sound alone: on the hum of a
+  nasal, the voiced, muffled stretch well under the vowels around it. On held-out sentences the mouth was shut before
+  an m 46 % of the time, up from 17 % (Japanese 25 to 50 %, English 20 to 60 %; Chinese m mostly comes straight before
+  a vowel, with little hum), and other consonants and the vowels are as before. In a clip decoded whole nothing else
+  changes, frame for frame. Live audio (`startLipSync`) is as before.
+- **Lip sync: a sentence that streams in** (a WAV `Response`) is measured against how loud the voice's last few
+  sentences were, until enough of it has come. Its first second opened the mouth less than the rest; it now opens it
+  about as wide (on 333 sentences, a fifth closer to the same sentence played whole). The first sentence a speech
+  plays, and every clip decoded whole, are as before.
+- **Lip sync on an `<audio>` / `<video>` element** (`startLipSync(player, element)`) waits for the audio output's
+  latency, so the mouth moves with what is heard and no longer ahead of it (Bluetooth: 100-250 ms). The microphone and
+  a `MediaStream` are read as they come, as before.
 - The schema has a copy for each 4.x from 4.2 on (`schema/livliv-model-v4.2.json`, `schema/livliv-model-v4.3.json`)
-  beside `schema/livliv-model-v4.json`, which is the newest. FORMAT.md says which to validate with: a reader ignores the
-  fields it does not know.
+  beside `schema/livliv-model-v4.json`, which is the newest (4.3). FORMAT.md says which to validate with: a reader
+  ignores the fields it does not know.
+- Fewer files at the top of the repository: the translated READMEs and FORMAT-v3.md are in `docs/`, CONTRIBUTING.md
+  and SECURITY.md in `.github/`. The package has FORMAT-v3.md at `docs/FORMAT-v3.md`.
+- The mark is drawn only where it has pixels: the free plan's watermark and the corner marks used to blend a quad over
+  the whole canvas every frame, mostly transparent. Every pixel is the same; the GPU fills far less.
 
 ### Upgrading
 
 - A model with `rig.parts` moves them by default: ears swing and twitch, masses sway (cheeks move only under a pointer).
   To keep such a model as still as 0.6 drew it: `setTuning({ parts: 0 })`. For recordings that come out the same on
   every run: `partsSeed`.
-- `Tuning` has four new optional keys (`parts`, `partsEar`, `partsCheek`, `partsMass`) and `LIMITS` new fields:
-  TypeScript that maps every key of them (`Record<keyof Tuning, …>`) needs the new ones.
-- `player.model.parts` is new: `[]` for a model without soft parts.
+- `Tuning` has new optional keys (`parts`, `partsEar`, `partsCheek`, `partsMass` and the nine effects) and `LIMITS` new
+  fields: TypeScript that maps every key of them (`Record<keyof Tuning, …>`) needs the new ones.
+- `player.model.parts` is new: `[]` for a model without soft parts. So is `player.model.toggles`.
+- The package is larger: the core entry is 45.5 KB gzipped in 0.6.2 and 57.4 KB now. The soft parts' code (10 KB
+  more) is a file of its own, beside the others in `dist/chunks`, that a page fetches only when it loads a model with
+  soft parts. A frame without the effects takes 3–4 % more CPU.
 - A model's own strength (`tuning.parts`, `parts_ear`, …) that is no number from 0 up is left out; 0.6.1 passed it on as
   it was.
 - Kujira (`characters/p01`) has nine more expressions (13 in all) and her two cheeks: about 380 KB more to load where a

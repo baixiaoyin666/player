@@ -14,13 +14,13 @@ A small WebGL2 player. A few lines of code, and 23 characters to start with.</p>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-a98bff"></a>
 </p>
 
-<p align="center"><b>English</b> · <a href="README.zh-CN.md">中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.vi.md">Tiếng Việt</a></p>
+<p align="center"><b>English</b> · <a href="docs/README.zh-CN.md">中文</a> · <a href="docs/README.ja.md">日本語</a> · <a href="docs/README.vi.md">Tiếng Việt</a></p>
 
 <p align="center"><img src="media/demo.gif" alt="Featured characters breathing, blinking, turning their heads and talking" width="720"></p>
 
 <p align="center"><a href="https://livliv-dev.github.io/player/"><b>▶ Try it in your browser</b></a></p>
 
-- **Small.** WebGL2, no dependencies, about 45 KB gzipped.
+- **Small.** WebGL2, no dependencies, about 57 KB gzipped.
 - **Talks and copies you.** Lip sync from a mic, audio or video, and webcam face tracking. Both run in the browser and load only when you use them.
 - **Feels alive.** It breathes, blinks, looks at your pointer, and its long hair swings. You can tune the feel while it plays.
 - **Plays well with others.** LivLiv, VRM and PNGTuber characters on one API, plus full-body characters that stand on the ground.
@@ -54,6 +54,10 @@ await startFaceTracking(player)
 
 VRM and PNGTuber characters go through `BodyPlayer`, same API. Expressions, actions, feel settings, recorded poses and
 the rest are in [API.md](API.md); the `.livliv` format is in [FORMAT.md](FORMAT.md).
+
+Layered characters made with other tools (a folder or ZIP of part PNGs, a `.k2d` or a layered `.psd`) play on `Player`
+through `@livliv-dev/player/import`: `loadAny(player, source)`. It is experimental: the formats it reads and how it
+reads them may change in 0.7.x.
 
 ## Meet the cast
 
@@ -168,7 +172,7 @@ npm run test:engines   # a sample on Firefox and WebKit; once: npx playwright-co
 
 Then serve the folder and open `/example/demo.html` (`?model=../characters/<id>/` picks a character);
 `/example/png.html` and `/example/vrm.html` show a PNGTuber and a VRM. `src/runtime/` is the renderer and motion code
-livliv.ai runs. See [CONTRIBUTING.md](CONTRIBUTING.md); security reports go to [SECURITY.md](SECURITY.md).
+livliv.ai runs. See [CONTRIBUTING.md](.github/CONTRIBUTING.md); security reports go to [SECURITY.md](.github/SECURITY.md).
 
 ### Browser support
 

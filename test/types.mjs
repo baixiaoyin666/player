@@ -24,6 +24,7 @@ import { PngBody } from '${name}/png'
 import { VrmBody } from '${name}/vrm'
 import * as runtimeEntry from '${name}/runtime'
 import { Puppet, LIMITS, V, keyformsFit, readModel, readParts, LivelyIdle, IDLE_STYLE, FaceTracker, VoiceMeter, SpeechPlayer, TalkMotion, ActionPlayer, brand, type MeshView, type LayerHit, type Fit as RuntimeFit, type EarDef, type Ear, type Part, type TouchReaction as RuntimeTouchReaction } from '${name}/runtime'
+import { importModel, loadAny, packLivLiv, detectFormat, type ExternalFormatId, type FormatDetection, type ImportOptions, type ImportedModel, type ImportReport } from '${name}/import'
 declare const canvas: HTMLCanvasElement
 const player = new Player(canvas, { parameterProfile: {} })
 player.parameterProfile = { angleX: { input: [-20, 20], output: [-30, 30], curve: 1, smoothing: .2 } }
@@ -90,6 +91,11 @@ const move: ActionId = 'nod'
 player.act(move)
 player.setAway(true)
 player.maxPixelRatio = 1
+// a frame-rate limit, on every kind of player
+player.maxFrameRate = 30
+bodyPlayer.maxFrameRate = 0
+const rate: number = player.maxFrameRate
+void rate
 // the blink hand-over: a switch on Player; VRM and PNGTuber characters blink their own way
 player.blinkHandover = false
 const handover: boolean = player.blinkHandover
@@ -115,6 +121,8 @@ if (player.model?.parts?.length) player.setTuning({ parts: 0 })
 player.setTuning({ partsEar: 1, partsCheek: 0.5, partsMass: 0 })
 player.partsSeed = 3; player.partsSeed = null
 new Player(document.createElement('canvas'), { partsSeed: 11 })
+new Player(document.createElement('canvas'), { maxFrameRate: 30 })
+void new BodyPlayer(canvas, body, { maxFrameRate: 24 })
 const taken: boolean = player.touch('down', 10, 20)
 if (player.touching) player.touch('cancel', 0, 0)
 player.touchReaction = { expression: 'shy', weight: 0.8, tap: 1.2 }
@@ -185,6 +193,18 @@ player.act('nope')
 // @ts-expect-error a name is text
 const n: number = (await model).name
 void n
+// the import entry: detects, compiles, packs, and loads into Player
+const detectedFmt: Promise<FormatDetection> = detectFormat(new Map<string, Blob>())
+const importOpts: ImportOptions = { enableEffects: true, enableToggles: true }
+const imported: Promise<ImportedModel> = importModel(new Map<string, Blob>(), importOpts)
+const report: ImportReport = (await imported).report
+const packed: Promise<Blob> = packLivLiv(await imported)
+const loadedAny: Promise<{ info: ModelInfo; imported: ImportedModel; report: ImportReport }> = loadAny(player, await packed)
+const fmtId: ExternalFormatId = (await detectedFmt).format
+void [fmtId, report, packed, loadedAny]
+// @ts-expect-error format id is a finite union
+const badFmt: ExternalFormatId = 'unknown-format'
+void badFmt
 `)
 const tsc = createRequire(path.join(root, 'package.json')).resolve('typescript/bin/tsc')
 let failed = 0

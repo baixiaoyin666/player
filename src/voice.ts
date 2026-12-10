@@ -3,14 +3,30 @@
 // while they talk. Two ways in:
 //  - startLipSync: live audio (the microphone, a call's MediaStream, or an <audio> / <video> element the page plays)
 //  - createSpeech: speech clips (TTS) the player plays itself, back to back; the mouth follows each one exactly, from
-//    its loudness worked out when it is decoded and read at the moment the sound leaves the speakers
+//    its loudness worked out when it is decoded and read at the moment the sound leaves the speakers, and from its text
+//    when it comes with one (Chinese for now)
 import { VoiceMeter } from './runtime/voice'
 import { SpeechPlayer, type ClipHooks } from './runtime/speech'
+import type { Syllable, Vowel } from './runtime/syllables'
+import { syllablesOf } from './runtime/read'
 import { TalkMotion } from './runtime/talk'
 import type { Driver, Host } from './base'
 import { factor } from './feel'
 
-export type { ClipHooks }
+export type { ClipHooks, Syllable, Vowel }
+export { syllablesOf }
+
+/** say()'s options: the hooks, and the clip's text */
+export interface SayOptions extends ClipHooks {
+  /** what the clip says. Chinese for now: the mouth makes each syllable's vowel and shuts before b, p, m, f, where the
+   *  text fits the sound (a clip decoded whole, not one that streams in); otherwise, and for other languages, the mouth
+   *  follows the sound alone, as without it */
+  text?: string
+  /** the text's language (BCP 47, like 'zh-CN'). Without it, text with Chinese characters and no kana counts as Chinese */
+  lang?: string
+  /** the clip's syllables, instead of text: for a language the player does not read yet, or a reading of your own */
+  syllables?: Syllable[]
+}
 
 export interface LipSyncOptions {
   /** how much the voice also moves the head, brows and eyes: 0 (off) .. 2, default 1. Not while a face is tracked */
@@ -30,8 +46,9 @@ export interface LipSync {
 
 export interface Speech {
   /** queues a clip (a URL, audio bytes, or a fetch Response, which starts playing before it has all come); it plays
-   *  right after the ones before it. hooks: told when it starts being heard, then once when it ends or fails */
-  say(clip: string | Blob | ArrayBuffer | Response, hooks?: ClipHooks): void
+   *  right after the ones before it. options: its text (see SayOptions), and hooks told when it starts being heard, then
+   *  once when it ends or fails */
+  say(clip: string | Blob | ArrayBuffer | Response, options?: SayOptions): void
   /** playback volume, 0..1 (default 1); 0 still plays on time, so lip sync and hooks go on */
   volume: number
   /** the mouth openness the voice gives now, 0..1 (a level meter) */
@@ -96,12 +113,14 @@ export function createSpeech(player: Host, options: LipSyncOptions = {}): Speech
   let volume = 1
   const remove = player.use({ ...mouth(() => s.read(), () => s.vowel(), options), dispose: () => s.dispose() })
   const speech: Speech = {
-    say(clip, hooks) {
-      if (clip instanceof Response) { s.enqueue(clip, hooks); return }
-      if (typeof clip === 'string') { s.enqueue(new URL(clip, document.baseURI).href, hooks); return }
+    say(clip, options) {
+      const { onStart, onEnd, onFail } = options ?? {}, hooks = onStart || onEnd || onFail ? { onStart, onEnd, onFail } : undefined
+      const text = options?.syllables ?? (options?.text ? syllablesOf(options.text, options.lang) : undefined)
+      if (clip instanceof Response) { s.enqueue(clip, hooks, text); return }
+      if (typeof clip === 'string') { s.enqueue(new URL(clip, document.baseURI).href, hooks, text); return }
       const u = URL.createObjectURL(clip instanceof Blob ? clip : new Blob([clip]))
       const revoke = () => URL.revokeObjectURL(u)
-      s.enqueue(u, { onStart: hooks?.onStart, onEnd: () => { revoke(); hooks?.onEnd?.() }, onFail: () => { revoke(); hooks?.onFail?.() } })
+      s.enqueue(u, { onStart, onEnd: () => { revoke(); onEnd?.() }, onFail: () => { revoke(); onFail?.() } }, text)
     },
     get volume() { return volume },
     set volume(v: number) { if (Number.isFinite(v)) { volume = Math.max(0, Math.min(1, v)); s.setVolume(volume) } },
