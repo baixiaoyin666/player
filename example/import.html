@@ -20,8 +20,9 @@
   .row { display: flex; gap: 8px; flex-wrap: wrap; }
   button, label.btn { appearance: none; border: 1px solid var(--border); background: #202533; color: var(--ink); border-radius: 8px; padding: 7px 11px; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
   button:hover, label.btn:hover { border-color: var(--accent); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 600; }
+  button.primary, button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 600; }
   button:disabled { opacity: .45; cursor: not-allowed; }
+  #status { margin: 0; font-size: 12px; color: var(--muted); min-height: 18px; }
   input[type=file] { display: none; }
   .card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: #13161e; }
   .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 8px; }
@@ -55,12 +56,18 @@
   </div>
 
   <div class="row">
+    <button id="btn-cam" disabled>Camera</button>
+    <button id="btn-mic" disabled>Microphone</button>
     <button id="btn-export" disabled>Export .livliv</button>
+  </div>
+
+  <div class="row">
     <button id="btn-nod" disabled>Nod</button>
     <button id="btn-hop" disabled>Hop</button>
     <button id="btn-talk" disabled>Test Talk</button>
   </div>
 
+  <p id="status" role="status"></p>
   <div id="err" class="err"></div>
 
   <div class="card">
@@ -82,22 +89,28 @@
 <script type="module">
 import { Player } from '../dist/index.js'
 import { loadAny, packLivLiv } from '../dist/import.js'
+import { cameraButton } from './camera.js'
 
 const cv = document.getElementById('cv')
 const stage = document.getElementById('stage')
 const hint = document.getElementById('drop-hint')
+const statusEl = document.getElementById('status')
 const errEl = document.getElementById('err')
 const repEl = document.getElementById('report')
 const exprsEl = document.getElementById('exprs')
 const togglesEl = document.getElementById('toggles')
+const btnCam = document.getElementById('btn-cam')
+const btnMic = document.getElementById('btn-mic')
 const btnExport = document.getElementById('btn-export')
 const btnNod = document.getElementById('btn-nod')
 const btnHop = document.getElementById('btn-hop')
 const btnTalk = document.getElementById('btn-talk')
 
 const player = new Player(cv)
+const cam = cameraButton(btnCam, player, statusEl)
 let currentImported = null
 let talking = false
+let mic = null
 
 // Cheek pinch & hair poke pointer interactions
 cv.addEventListener('pointerdown', (e) => {
@@ -133,7 +146,7 @@ async function openSource(source) {
     const { info, imported, report } = await loadAny(player, source)
     currentImported = imported
     hint.classList.add('hidden')
-    btnExport.disabled = btnNod.disabled = btnHop.disabled = btnTalk.disabled = false
+    btnCam.disabled = btnMic.disabled = btnExport.disabled = btnNod.disabled = btnHop.disabled = btnTalk.disabled = false
 
     // names and ids come from the imported files: set as text, never as HTML
     const el = (tag, text, className) => { const e = document.createElement(tag); e.textContent = text; if (className) e.className = className; return e }
@@ -183,11 +196,40 @@ stage.addEventListener('drop', (e) => {
   if (e.dataTransfer?.files?.length) openSource(e.dataTransfer.files)
 })
 
+btnMic.onclick = async () => {
+  errEl.textContent = ''
+  if (mic) {
+    mic.stop()
+    mic = null
+  } else {
+    if (talking) {
+      talking = false
+      btnTalk.textContent = 'Test Talk'
+      btnTalk.setAttribute('aria-pressed', 'false')
+    }
+    btnMic.disabled = true
+    try {
+      const { startLipSync } = await import('../dist/voice.js')
+      mic = await startLipSync(player)
+    } catch (e) {
+      errEl.textContent = String(e?.message || e)
+    }
+    btnMic.disabled = false
+  }
+  btnMic.setAttribute('aria-pressed', String(!!mic))
+}
+
 btnNod.onclick = () => player.act('nod')
 btnHop.onclick = () => player.act('hop')
 btnTalk.onclick = () => {
+  if (mic && !talking) {
+    mic.stop()
+    mic = null
+    btnMic.setAttribute('aria-pressed', 'false')
+  }
   talking = !talking
   btnTalk.textContent = talking ? 'Stop Talk' : 'Test Talk'
+  btnTalk.setAttribute('aria-pressed', String(talking))
 }
 player.onFrame = ({ time }) => {
   if (talking) {
