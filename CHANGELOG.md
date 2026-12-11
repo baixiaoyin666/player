@@ -1,13 +1,30 @@
 # Changelog
 
+## 0.7.2
+
+A clip's mouth from its text, worked out ahead of time, for a video rendered frame by frame. Only the voice entry
+changed: the core entry is 0.7.1's but for its version number, and every model plays exactly as with 0.7.1 (on 24
+characters, 1,454 frames, every pixel is the same).
+
+On npm this release comes straight after 0.6.2: 0.7.0 and 0.7.1 were tagged here but not published on npm. Updating
+from 0.6.2, read [0.7.1](#071)'s and [0.7.0](#070)'s notes too.
+
+### New
+
+- **A clip's mouth worked out ahead of time**: `mouthTrack(samples, sampleRate, { text, lang, syllables, cue })` in
+  `@livliv-dev/player/voice`. It gives the mouth that `say()` gives a clip with its text, without playing it: for a
+  video rendered frame by frame from a voice the page has as samples. It resolves to the mouth's opening and its
+  vowel, 100 frames a second from the clip's start, or to null where `say()` would follow the sound alone (the text
+  does not fit the sound, or is not Chinese). `cue` carries the voice's balance from one clip to the next, as `say()`
+  does. On the same clips it gives what `say()` plays, frame for frame. See API.md, "A clip's mouth ahead of time".
+
 ## 0.7.1
 
 Layered PSDs named by what each layer holds now blink, look around and talk, and imported characters lose the pale
 blocks some showed beside small parts. Only the optional import entry changed: the core entry is 0.7.0's but for its
 version number, and every model plays exactly as with 0.7.0 (on 24 characters, 1,454 frames, every pixel is the same).
 
-On npm this release comes straight after 0.6.2: 0.7.0 was tagged here but not published on npm. Updating from 0.6.2,
-read [0.7.0](#070)'s notes too (soft parts, toggles, new effects, lip sync from a clip's text, and the import entry).
+Tagged here but not published on npm, as 0.7.0 was not: on npm, 0.7.2 comes straight after 0.6.2.
 
 ### Import
 

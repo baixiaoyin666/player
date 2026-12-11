@@ -18,12 +18,12 @@ fs.symlinkSync(root, path.join(dir, 'node_modules', name), 'dir')
 fs.writeFileSync(path.join(dir, 'use.ts'), `
 import { LivLivError, Player, VERSION, modelFiles, packageModelJson, type TouchReaction, type ActionId, type Driver, type Fit, type Frame, type Host, type LivLivErrorCode, type LoadOptions, type LoadProgress, type ModelInfo, type PlaybackPose, type Tuning, type View } from '${name}'
 import { preloadFaceModel, startFaceTracking, TrackingFilter, parameterRule, readTrackingProfile, TRACKING_PARAMETERS, type TrackingParameter, type TrackingProfile, type ParameterRule, type FaceTracking } from '${name}/tracking'
-import { createSpeech, startLipSync, type ClipHooks, type LipSync } from '${name}/voice'
+import { createSpeech, startLipSync, mouthTrack, type ClipHooks, type LipSync, type MouthTrack, type MouthTrackOptions } from '${name}/voice'
 import { BODY_LIMIT, BodyPlayer, LivLivError as FromBody, type Body } from '${name}/body'
 import { PngBody } from '${name}/png'
 import { VrmBody } from '${name}/vrm'
 import * as runtimeEntry from '${name}/runtime'
-import { Puppet, LIMITS, V, keyformsFit, readModel, readParts, LivelyIdle, IDLE_STYLE, FaceTracker, VoiceMeter, SpeechPlayer, TalkMotion, ActionPlayer, brand, type MeshView, type LayerHit, type Fit as RuntimeFit, type EarDef, type Ear, type Part, type TouchReaction as RuntimeTouchReaction } from '${name}/runtime'
+import { Puppet, LIMITS, V, keyformsFit, readModel, readParts, LivelyIdle, IDLE_STYLE, FaceTracker, VoiceMeter, SpeechPlayer, TalkMotion, ActionPlayer, VowelCue, brand, type MeshView, type LayerHit, type Fit as RuntimeFit, type EarDef, type Ear, type Part, type TouchReaction as RuntimeTouchReaction } from '${name}/runtime'
 import { importModel, loadAny, packLivLiv, detectFormat, type ExternalFormatId, type FormatDetection, type ImportOptions, type ImportedModel, type ImportReport } from '${name}/import'
 declare const canvas: HTMLCanvasElement
 const player = new Player(canvas, { parameterProfile: {} })
@@ -58,6 +58,12 @@ player.getAnchor('hand')
 player.use(driver)
 const hooks: ClipHooks = { onEnd() {}, onFail() {} }
 createSpeech(player).say(new Response(new Blob()), hooks)
+// a line's mouth ahead of time, for a video made frame by frame; the voice's balance carried by the runtime's VowelCue
+const lineOptions: MouthTrackOptions = { text: '你好', lang: 'zh-CN', cue: new VowelCue() }
+const line: Promise<MouthTrack | null> = mouthTrack(new Float32Array(2400), 24000, lineOptions)
+void line.then((t) => { if (t) { const open: number = t.open[Math.round(1.5 * t.fps)]; const vowel: Float32Array = t.vowel; void [open, vowel] } })
+// @ts-expect-error the samples are one channel of floats
+void mouthTrack(new Int16Array(2400), 24000, {})
 const pose: PlaybackPose = { ...player.getPose(), crouch: -0.02, dip: 0, talk: 0 }
 const shot: Fit = 'knee'
 player.view.fit = shot

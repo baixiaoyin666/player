@@ -502,6 +502,37 @@ speech.say(response, { text, lang: 'zh-CN', onEnd: () => {} }) // with the hooks
   `pause` true where a pause comes before it, and `w` its length against the others (default 1). `syllablesOf(text,
   lang)` gives a line's, to look at or change first.
 
+### A clip's mouth ahead of time
+
+`mouthTrack(samples, sampleRate, options)` works out the mouth that `say()` gives a clip with its text, without
+playing it: for a video made frame by frame from a voice you have as samples (one channel of floats, as decoded, at
+`sampleRate`). `options` take `text`, `lang` or `syllables` as `say()` does.
+
+```js
+import { mouthTrack } from '@livliv-dev/player/voice'
+
+const samples = audioBuffer.getChannelData(0), rate = audioBuffer.sampleRate
+const track = await mouthTrack(samples, rate, { text: '今天也是粉色的心情哦。' })
+if (track) {
+  const f = t * track.fps                    // t: seconds into the clip
+  const i = Math.min(Math.floor(f), track.open.length - 1), j = Math.min(i + 1, track.open.length - 1), k = f - i
+  params.mouthOpen = track.open[i] + (track.open[j] - track.open[i]) * k
+  params.vowel = track.vowel[i] + (track.vowel[j] - track.vowel[i]) * k
+}
+```
+
+- It resolves to `{ fps, open, vowel }`: 100 frames a second from the clip's first sample, `open` the mouth's opening
+  (0..1, leading the sound by 30 ms) and `vowel` its shape (-1 round .. 1 wide). `say()` eases linearly between two
+  frames, as above.
+- It resolves to `null` where `say()` would follow the sound alone: text it does not read, syllables that do not fit
+  the sound, a silent clip, or one over 20 s. Make the mouth from the sound then (the runtime's `envelope` and
+  `vowelTrack`; `say()` also shuts it on the hum of m, n and ng).
+- `cue`: for the clips of one voice in order, the voice's balance as `say()` carries it from one clip to the next: a
+  `VowelCue` from `@livliv-dev/player/runtime` as it stands before this clip (the one your own `vowelTrack` of the
+  clips before it has carried). It is read, not changed. Without it, the clip is taken as the voice's first.
+- Like `say()` with a clip's text, it loads the reader, its table and the aligner the first time it is called (about
+  18 KB gzipped).
+
 ## Face tracking: `@livliv-dev/player/tracking`
 
 The character follows a face in the webcam, with MediaPipe Face Landmarker running in the browser: camera images stay

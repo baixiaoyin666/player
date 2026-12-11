@@ -1,13 +1,16 @@
 // Lip sync from the text, without a browser: a line's syllables (Chinese characters, numbers), laid onto a voice made
 // here (harmonics shaped by each vowel's formants, a quiet gap for a consonant, a hum for m / n / l), so where each
 // syllable is is known; a text that does not fit is refused; and SpeechPlayer uses it only for a clip decoded whole.
+// mouthTrack, the same worked out ahead of time, gives what say() plays.
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { syllablesOf, zhSyllables, isChinese, type Syllable } from '../src/runtime/syllables'
 import * as zh from '../src/runtime/zh-table'
 import { Sound, segment, textTrack, mouth } from '../src/runtime/align'
-import { lipEnvelope, SpeechPlayer } from '../src/runtime/speech'
+import { envelope, lipEnvelope, SpeechPlayer } from '../src/runtime/speech'
 import { VowelCue, vowelTrack } from '../src/runtime/vowel'
+import { nasalFrames } from '../src/runtime/nasal'
+import { createSpeech, mouthTrack } from '../src/voice'
 
 const sr = 24000
 const code = (s: Syllable[]) => s.map((q) => q.v + (q.close === 'lips' ? '*' : q.close === 'teeth' ? '^' : '') + (q.pause ? '|' : '')).join(' ')
@@ -178,6 +181,68 @@ describe('SpeechPlayer with the text', () => {
     const long = new Float32Array(21 * sr).fill(0)
     long.set(x)
     assert.equal(textTrack(long, sr, LINE, ...Object.values(tracks(long)) as [Float32Array, Float32Array]), null, 'longer than 20 s')
+  })
+})
+
+describe('mouthTrack: the mouth say() gives a clip with its text, worked out ahead of time', () => {
+  const TEXT = '你好呀，今天过得怎么样？', OTHER = '不要熬夜了，早点睡觉吧。'
+  const { x } = speak(LINE)
+  // a stand-in audio context for createSpeech, its clock set by hand; a clip's one byte says which sound it decodes into
+  const ctx = {
+    currentTime: 0, state: 'running', destination: {}, sampleRate: sr,
+    createGain: () => ({ gain: { value: 1 }, connect() {} }),
+    createBuffer: (_c: number, n: number) => ({ getChannelData: () => new Float32Array(n) }),
+    createBufferSource: () => ({ connect() {}, start() {}, stop() {}, onended: null }),
+    decodeAudioData: async () => ({ sampleRate: sr, duration: x.length / sr, getChannelData: () => x }),
+  }
+  const clip = () => new Response(new Uint8Array(8), { headers: { 'content-type': 'audio/mpeg' } })
+  /** what the speech plays over a clip scheduled at `at`, frame by frame: [level, vowel] */
+  const heard = (speech: { level: number; vowel: number }, at: number, n: number) => Array.from({ length: n }, (_, i) => {
+    ctx.currentTime = at + i / 100
+    return [speech.level, speech.vowel]
+  })
+  const near = (got: number[][], open: Float32Array, vowel: Float32Array, what: string) => {
+    assert.equal(got.length, open.length, what)
+    got.forEach(([l, v], i) => assert.ok(Math.abs(l - open[i]) < 1e-6 && Math.abs(v - vowel[i]) < 1e-6, `${what}: frame ${i}: ${l}, ${v} against ${open[i]}, ${vowel[i]}`))
+  }
+
+  it('equals what say() plays, clip after clip; null where say() follows the sound', async () => {
+    const first = (await mouthTrack(x, sr, { text: TEXT }))!
+    assert.ok(first && first.fps === 100 && first.open.length === envelope(x, sr).length)
+    assert.deepEqual(first, (await mouthTrack(x, sr, { syllables: LINE }))!, 'its syllables instead of its text')
+    // the second: the voice's balance carried over the first, as a take's own vowelTrack carries it from line to line
+    const cue = new VowelCue()
+    vowelTrack(x, sr, envelope(x, sr), 100, 3, cue)
+    const before = { ...cue }
+    const second = (await mouthTrack(x, sr, { text: TEXT, cue }))!
+    assert.deepEqual({ ...cue }, before, 'the cue read, not changed')
+    vowelTrack(x, sr, envelope(x, sr), 100, 3, cue)
+    // the third, a text that does not fit: null, and say() follows the sound (shut on the hum of m, n, ng)
+    assert.equal(await mouthTrack(x, sr, { text: OTHER, cue }), null)
+    const open = envelope(x, sr), vowel = vowelTrack(x, sr, open, 100, 3, cue)
+    for (const k of nasalFrames(x, sr)) if (k >= 3) open[k - 3] = vowel[k - 3] = 0
+    const want = [first, second, { open, vowel }], n = open.length, len = x.length / sr
+
+    const w = globalThis.window as unknown as { AudioContext?: unknown }
+    w.AudioContext = function () { return ctx }
+    try {
+      const speech = createSpeech({ use: () => () => {}, blink() {} })
+      speech.say(clip(), { text: TEXT }); speech.say(clip(), { text: TEXT }); speech.say(clip(), { text: OTHER })
+      // read at their times, then the clock back to 0: nothing is heard before it has all been worked out
+      const got = () => { const g = want.map((_, k) => heard(speech, 0.04 + k * len, n)); ctx.currentTime = 0; return g }
+      const same = () => got().every((g, k) => g.every(([l, v], i) => Math.abs(l - want[k].open[i]) < 1e-6 && Math.abs(v - want[k].vowel[i]) < 1e-6))
+      for (let t = 0; t < 400 && !same(); t++) await new Promise((r) => setTimeout(r, 5)) // the clips decoded, their syllables read
+      got().forEach((g, k) => near(g, want[k].open, want[k].vowel, `clip ${k + 1}`))
+      speech.dispose()
+    } finally { delete w.AudioContext; ctx.currentTime = 0 }
+  })
+
+  it('null for what say() does not read: another language, nothing, no sound', async () => {
+    for (const o of [{ text: 'hello there', lang: 'en' }, { text: 'こんにちは' }, { text: '' }, {}, { syllables: [] }])
+      assert.equal(await mouthTrack(x, sr, o), null, JSON.stringify(o))
+    assert.equal(await mouthTrack(new Float32Array(0), sr, { text: TEXT }), null)
+    assert.equal(await mouthTrack(x, NaN, { text: TEXT }), null)
+    assert.equal(await mouthTrack(x, sr, { syllables: [{ v: 'x' }] as unknown as Syllable[] }), null)
   })
 })
 
