@@ -269,7 +269,9 @@ export async function parsePsd(blob: Blob, nameHint: string, px: PixelBudget): P
     }
     const decoded: DecodedImage = { width: lw, height: lh, data: rgba }
     const folder = groupNames[i]
-    const sourceGroup = /hair|髪|发/i.test(folder) ? 'hair' : /face|head|顔|脸|目|口|眉/i.test(folder) ? 'head' : /body|cloth|体|衣/i.test(folder) ? 'body' : undefined
+    // outside a folder, what the ears wear (earrings) moves with the head
+    const sourceGroup = /hair|髪|发/i.test(folder) ? 'hair' : /face|head|顔|脸|目|口|眉/i.test(folder) ? 'head' : /body|cloth|体|衣/i.test(folder) ? 'body'
+      : !folder && /^ear|[\s_-]ear|耳/i.test(m.name) ? 'head' : undefined
     // Detect JP/ZH character-left vs EN image-left convention
     const isCjkLr = /[左右]/.test(m.name)
     const role = classifySemanticRole(m.name, `${folder} ${m.name}`, '', sourceGroup, isCjkLr ? 'character' : 'image')

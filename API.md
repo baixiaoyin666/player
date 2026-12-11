@@ -767,7 +767,7 @@ if (info.fullBody) player.view.fit = 'whole'   // the whole figure, on a tall ca
 
 Experimental: the formats this entry reads and how it reads them may change in 0.7.x.
 
-An optional entry with no dependencies (about 39 KB gzipped; the core entry is the same with or without it). It turns a
+An optional entry with no dependencies (about 42 KB gzipped; the core entry is the same with or without it). It turns a
 layered character made with another tool into a standard LivLiv package (format 4.3) that plays on `Player`. It reads:
 
 - part lists with their part PNGs: `rig.json`, `rig_manifest.json`, `rig_config.json`, `manifest.json`, `project.json`

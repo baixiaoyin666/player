@@ -19,10 +19,12 @@ const EXACT_ROLE_MAP: Record<string, SemanticRole> = {
   wing_l: 'wing_l', wing_left: 'wing_l', wingl: 'wing_l',
   wing_r: 'wing_r', wing_right: 'wing_r', wingr: 'wing_r',
   wing_back: 'back_prop', wings: 'back_prop', wings_tail: 'tail',
+  hairb: 'back_hair',
   cape_back: 'cape_back', cloak_back: 'cape_back', coat_back: 'cape_back',
   // Body & clothing
   body: 'body', body_inner: 'body', body_base: 'body', torso: 'body', upper_body: 'body',
-  legs: 'legs', lower_body: 'legs', socks: 'legs', shoes: 'legs', boots: 'legs',
+  legs: 'legs', lower_body: 'legs', socks: 'legs', shoes: 'legs', boots: 'legs', legwear: 'legs', footwear: 'legs',
+  bottomwear: 'clothes', handwear: 'body',
   neck: 'neck', neck_base: 'neck',
   neck_shadow: 'neck_shadow', chin_shadow: 'neck_shadow',
   skirt: 'skirt', skirt_front: 'skirt', skirt_back: 'skirt', skirt_pleated: 'skirt',
@@ -91,11 +93,12 @@ const EXACT_ROLE_MAP: Record<string, SemanticRole> = {
   side_hair_r: 'side_hair_r', hair_side_r: 'side_hair_r', sidelock_r: 'side_hair_r', side_lock_r: 'side_hair_r',
   front_hair: 'front_hair', hair_front: 'front_hair', hair_bangs: 'front_hair', bangs: 'front_hair',
   hairfront: 'front_hair', hair: 'front_hair', bangs_center: 'front_hair', bangs_l: 'front_hair', bangs_r: 'front_hair',
+  hairf: 'front_hair',
   ahoge: 'ahoge',
   headwear: 'headwear', hat: 'headwear', hood: 'headwear', crown: 'headwear', headband: 'headwear',
   hairpin: 'headwear', hair_pin: 'headwear', hair_acc: 'headwear', hairacc: 'headwear',
-  accessory: 'accessory', acc: 'accessory', earring_l: 'accessory', earring_r: 'accessory',
-  front_object: 'front_prop',
+  accessory: 'accessory', acc: 'accessory', earring_l: 'accessory', earring_r: 'accessory', earwear: 'accessory',
+  front_object: 'front_prop', objects: 'front_prop',
   expression: 'expression_overlay',
 }
 
@@ -174,7 +177,7 @@ export function classifySemanticRole(
   if (/(?:^|_)bg(?:$|_)|background|backdrop|背景|キャンバス/.test(lower)) return 'background'
 
   // 2. Eyes (check specific sub-layers before generic eye/iris!)
-  const isEye = /eye|sclera|iris|pupil|lash|lid|まぶた|白目|瞳|目|まつ毛|睫毛|眼|눈|속눈썹|동공/.test(lower)
+  const isEye = /eye|sclera|iris|irides|pupil|lash|lid|まぶた|白目|瞳|目|まつ毛|睫毛|眼|눈|속눈썹|동공/.test(lower)
   if (isEye) {
     if (/starry|star|星星|星目|星/.test(lower)) return pickLR('eye_l_starry', 'eye_r_starry', 'eye_l_starry')
     if (/smile|happy|笑|にこ|笑顔/.test(lower)) return pickLR('eye_l_smile', 'eye_r_smile', 'eye_l_smile')
@@ -183,7 +186,7 @@ export function classifySemanticRole(
     if (/sclera|white|mask|白目|眼白|白眼|흰자/.test(lower)) return pickLR('eye_l_sclera', 'eye_r_sclera', 'eye_l_sclera')
     if (/crease|fold|double_lid|上まぶた|まぶた肌|二重|双眼皮|眼皮/.test(lower)) return pickLR('eye_l_crease', 'eye_r_crease', 'eye_l_crease')
     if (/lash|frame|line|lid|まつ毛|睫毛|眼眶|眼线|속눈썹/.test(lower)) return pickLR('eye_l_lashes', 'eye_r_lashes', 'eye_l_lashes')
-    if (/iris|pupil|虹膜|瞳|동공/.test(lower)) return pickLR('eye_l_iris', 'eye_r_iris', 'eye_l_iris')
+    if (/iris|irides|pupil|虹膜|瞳|동공/.test(lower)) return pickLR('eye_l_iris', 'eye_r_iris', 'eye_l_iris')
     return pickLR('eye_l', 'eye_r', 'eye_both')
   }
 

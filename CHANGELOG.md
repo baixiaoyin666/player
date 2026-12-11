@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.7.1
+
+Layered PSDs named by what each layer holds now blink, look around and talk, and imported characters lose the pale
+blocks some showed beside small parts. Only the optional import entry changed: the core entry is 0.7.0's but for its
+version number, and every model plays exactly as with 0.7.0 (on 24 characters, 1,454 frames, every pixel is the same).
+
+On npm this release comes straight after 0.6.2: 0.7.0 was tagged here but not published on npm. Updating from 0.6.2,
+read [0.7.0](#070)'s notes too (soft parts, toggles, new effects, lip sync from a clip's text, and the import entry).
+
+### Import
+
+- **Layered PSDs named by what each layer holds** (as See-through writes them,
+  [#32](https://github.com/livliv-dev/player/issues/32)) now blink, look around and talk. Before, such a file played
+  with its eyes open and its mouth still.
+  - Names with spaces are read: `front hair`, `back hair`, `eyewhite`, `irides`, `eyelash`, `eyebrow`, `ears`,
+    `topwear`, `bottomwear`, `legwear`, `footwear`, `handwear`, `earwear`, `objects`.
+  - A layer holding both eyes (or both brows, irises or ears) is split into a left and a right half, at the gap
+    between them, or at the middle of the face when they touch.
+  - Irises stacked under the eye whites are drawn over them, inside them, so they follow the gaze.
+  - With no closed-eye layer, each eye closes onto a lid made from its own upper lashes.
+  - With one mouth layer: a shut mouth gets a half-open and an open mouth drawn below it; an open mouth gets a
+    closed and a half-open mouth made from it.
+  - On two such characters the import score went from 65 and 67 to 96 (lids made from the lashes count half).
+  - What these files can't give: their closed eyes and their open (or closed) mouth are made by the importer, not
+    drawn by the artist; they have no expressions; the far eye of a face turned aside can sit under hair or a veil.
+- **No pale blocks beside small parts.** Every imported texture keeps a clear 2 px edge. A layer cut tight against
+  its content, as a PSD layer is, had that edge stretched over the rest of its mesh: a pale square beside a nose or
+  under an eye.
+- The import entry is about 42 KB gzipped (was 39 KB).
+
 ## 0.7.0
 
 Soft parts: regions of a character that move on their own. Animal ears that swing and twitch, cheeks a pointer

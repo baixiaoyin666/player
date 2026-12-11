@@ -12,9 +12,15 @@ import { PixelBudget } from './budget'
 import { browserImageOps } from './browser-ops'
 import {
   compositeIntoRect,
+  lidFromLashes,
   normalizeLayers,
+  openFromLine,
+  pairSplitX,
   resizeImage,
   splitImageAtX,
+  squashTowardTop,
+  upperLipLine,
+  withClearRing,
   type NormalizedLayer,
 } from './geometry'
 import { flipRoleSide, groupAndDepthFor, isSwingingRole } from './semantics'
@@ -123,6 +129,37 @@ export async function compileWithBudget(ir: RigIR, options: ImportOptions, px: P
     ?? faceLayer?.cx
     ?? cw / 2
 
+  // Step A0: a layer that holds a pair (both eyes' whites, irises or lashes, both brows, both ears) and has no layer for
+  // the other side is split where its halves part: the widest band of empty columns near the face's middle, else the
+  // face's midline. Each half goes whole to its side; no piece is cut
+  {
+    const PAIR: Partial<Record<SemanticRole, [SemanticRole, SemanticRole]>> = { brows: ['brow_l', 'brow_r'] }
+    for (const [l, r] of [
+      ['eye_l', 'eye_r'], ['eye_l_sclera', 'eye_r_sclera'], ['eye_l_iris', 'eye_r_iris'], ['eye_l_shine', 'eye_r_shine'],
+      ['eye_l_lashes', 'eye_r_lashes'], ['eye_l_crease', 'eye_r_crease'], ['eye_l_smile', 'eye_r_smile'],
+      ['eye_l_starry', 'eye_r_starry'], ['brow_l', 'brow_r'], ['ear_l', 'ear_r'],
+    ] as [SemanticRole, SemanticRole][]) { PAIR[l] = [l, r]; PAIR[r] = [l, r] }
+    const has = (role: SemanticRole) => work.some((n) => n.layer.role === role)
+    const fw = faceLayer ? faceLayer.rect : undefined
+    const lo = fw ? fw.x + fw.w * 0.25 : initialHeadCx - cw * 0.12
+    const hi = fw ? fw.x + fw.w * 0.75 : initialHeadCx + cw * 0.12
+    const out: NormalizedLayer[] = []
+    for (const n of work) {
+      const pair = PAIR[n.layer.role]
+      const other = pair && (n.layer.role === 'brows' ? has('brow_l') || has('brow_r') : has(n.layer.role === pair[0] ? pair[1] : pair[0]))
+      // the midline only for a layer wide enough to hold two (a lone eye near the middle stays whole)
+      const wide = n.rect.w >= (fw ? fw.w * 0.4 : cw * 0.08)
+      const at = pair && !other ? pairSplitX(n.image, n.rect, lo, hi, wide ? initialHeadCx : -1) : null
+      if (!pair || at === null) { out.push(n); continue }
+      const { left, right } = splitImageAtX(n.image, n.rect, at, px)
+      for (const [half, role, s] of [[left, pair[0], 'L'], [right, pair[1], 'R']] as const) {
+        if (half) out.push({ ...n, layer: { ...n.layer, id: `${n.layer.id}_${s}`, role }, image: half.image, rect: half.rect, cx: half.rect.x + half.rect.w / 2, cy: half.rect.y + half.rect.h / 2 })
+      }
+      fixes.push(`Split "${n.layer.name}" into its image-left and image-right halves at x ${Math.round(at)}`)
+    }
+    work = out
+  }
+
   // Step A: Geometry-first L/R disambiguation (image-left MUST have cx < headCx!)
   let flippedCount = 0
   const pairedBases: [SemanticRole, SemanticRole][] = [
@@ -174,6 +211,22 @@ export async function compileWithBudget(ir: RigIR, options: ImportOptions, px: P
   }
   work = splitOut
 
+  // Step B2: each eye's parts in the order the player draws them, in the places they hold: whites, iris, highlights,
+  // lashes. A package may stack them by depth, an iris under its whites; the iris is clipped by the whites drawn before it
+  for (const side of ['l', 'r'] as const) {
+    const RANK: Partial<Record<SemanticRole, number>> = {
+      [`eye_${side}`]: 0, [`eye_${side}_sclera`]: 0, [`eye_${side}_iris`]: 1, [`eye_${side}_shine`]: 2,
+      [`eye_${side}_lashes`]: 3, [`eye_${side}_crease`]: 3,
+    }
+    const at = work.flatMap((n, i) => (RANK[n.layer.role] !== undefined ? [i] : []))
+    const parts = at.map((i) => work[i])
+    const sorted = [...parts].sort((a, b) => RANK[a.layer.role]! - RANK[b.layer.role]!)
+    if (sorted.some((n, k) => n !== parts[k])) {
+      at.forEach((i, k) => { work[i] = sorted[k] })
+      fixes.push(`Drew the ${side === 'l' ? 'image-left' : 'image-right'} eye's whites, iris and lashes in that order`)
+    }
+  }
+
   // Step C: Measure comprehensive LivLiv anchors from landmarks + actual layer bounding boxes
   const allUnion = unionRect(work.map((n) => n.rect))
   const topY = allUnion.y
@@ -184,8 +237,26 @@ export async function compileWithBudget(ir: RigIR, options: ImportOptions, px: P
   const eyeLBox = eyeLParts.length ? unionRect(eyeLParts.map((n) => n.rect)) : lm.eyeL
   const eyeRBox = eyeRParts.length ? unionRect(eyeRParts.map((n) => n.rect)) : lm.eyeR
 
+  // A package that draws no closed eyes: each side closes on its upper lash line, laid along the line the open eye
+  // closes onto (its pivot, below), so a blink ends on a lash line and not on bare skin
+  const madeLids = new Set<NormalizedLayer>()
+  for (const [side, lash, lid, box] of [['L', 'eye_l_lashes', 'eye_l_closed', eyeLBox], ['R', 'eye_r_lashes', 'eye_r_closed', eyeRBox]] as const) {
+    const lashes = work.filter((n) => n.layer.role === lash)
+    if (!box || !lashes.length || work.some((n) => n.layer.role === lid)) continue
+    const n = lashes.reduce((a, b) => (b.opaquePixels > a.opaquePixels ? b : a))
+    const made = lidFromLashes(n.image, n.rect, box.y + box.h * 0.58, px)
+    if (!made) continue
+    const m: NormalizedLayer = {
+      ...n, layer: { ...n.layer, id: `${n.layer.id}_lid`, role: lid }, image: made.image, rect: made.rect,
+      cx: made.rect.x + made.rect.w / 2, cy: made.rect.y + made.rect.h / 2,
+    }
+    madeLids.add(m)
+    work.splice(work.indexOf(n), 0, m)
+    fixes.push(`Made the ${side === 'L' ? 'image-left' : 'image-right'} closed eye from its upper lash line (no closed-eye layer)`)
+  }
+
   const mouthParts = work.filter((n) => n.layer.role.startsWith('mouth_'))
-  const mouthBox = mouthParts.length ? clampBox(unionRect(mouthParts.map((n) => n.rect)), cw, ch) : lm.mouth
+  let mouthBox = mouthParts.length ? clampBox(unionRect(mouthParts.map((n) => n.rect)), cw, ch) : lm.mouth
 
   const faceRect: RectPx = (() => {
     if (faceLayer) return faceLayer.rect
@@ -298,6 +369,7 @@ export async function compileWithBudget(ir: RigIR, options: ImportOptions, px: P
     poutTex?: string
   } | null = null
 
+  let mouthPivotY: number | undefined
   if (mouthParts.length > 0 && mouthBox) {
     const findM = (r: SemanticRole) => mouthParts.find((n) => n.layer.role === r)
     const mClosed = findM('mouth_closed')
@@ -313,19 +385,19 @@ export async function compileWithBudget(ir: RigIR, options: ImportOptions, px: P
       .map((r) => mouthParts.find((n) => n.layer.role === r))
       .filter((x): x is NormalizedLayer => !!x)
 
-    const fit = (n: NormalizedLayer) => compositeIntoRect([{ image: n.image, rect: n.rect }], mouthBox, px)
+    const fit = (n: NormalizedLayer) => compositeIntoRect([{ image: n.image, rect: n.rect }], mouthBox!, px)
     const compositeOpenImg = compParts.length > 0
       ? compositeIntoRect(compParts.map((n) => ({ image: n.image, rect: n.rect })), mouthBox, px)
       : undefined
 
-    const closedImg = mClosed
+    let closedImg = mClosed
       ? fit(mClosed)
       : mSmile
         ? fit(mSmile)
         : compositeOpenImg
           ? compressVertically(compositeOpenImg, 0.25, px)
           : fit(mouthParts[0])
-    const openImg = mOpen
+    let openImg = mOpen
       ? fit(mOpen)
       : compositeOpenImg
         ? compositeOpenImg
@@ -334,28 +406,51 @@ export async function compileWithBudget(ir: RigIR, options: ImportOptions, px: P
           : mWide
             ? fit(mWide)
             : closedImg
-    const halfImg = mHalf
+    let halfImg = mHalf
       ? fit(mHalf)
       : mOpen || compositeOpenImg
         ? compressVertically(openImg, 0.58, px)
         : closedImg
+    // one drawn mouth and nothing else: an open one (as tall as half its width, half filled) closes onto its upper edge;
+    // a shut one opens below its line, into a box grown to hold the opening
+    if (mouthParts.length === 1 && mClosed) {
+      const r = mClosed.rect
+      if (r.h >= 0.4 * r.w && mClosed.opaquePixels >= 0.4 * r.w * r.h) {
+        halfImg = squashTowardTop(openImg = closedImg, 0.55, px)
+        closedImg = upperLipLine(openImg, Math.max(2, Math.round(r.h * 0.12)), px)
+        fixes.push('Made the closed and half-open mouth from the one open mouth drawn')
+      } else {
+        const depth = Math.max(4, Math.round(r.w * 0.34))
+        mouthBox = clampBox({ ...mouthBox, h: mouthBox.h + depth + 2 }, cw, ch)
+        mouthPivotY = Math.round(r.y + r.h / 2)
+        closedImg = fit(mClosed)
+        openImg = openFromLine(closedImg, mouthBox.h, depth, px)
+        halfImg = openFromLine(closedImg, mouthBox.h, Math.max(3, Math.round(depth * 0.5)), px)
+        fixes.push('Made the open and half-open mouth below the one shut mouth drawn')
+      }
+    }
 
-    const closedPath = await putTex('mouth_closed', closedImg)
-    const halfPath = halfImg === closedImg ? closedPath : await putTex('mouth_half', halfImg)
-    const openPath = openImg === closedImg ? closedPath : await putTex('mouth_open', openImg)
+    const extra = [mRound, mWide, mSmile, mPout].map((m) => m && fit(m))
+    const all = [closedImg, halfImg, openImg, ...extra].filter((m) => m !== undefined)
+    const rung = withClearRing(all, mouthBox, cw, ch, px)  // the frames share one box
+    const ringed = new Map(all.map((m, i) => [m, rung.images[i]]))
+    const [round, wide, smile, pout] = extra.map((m) => m && ringed.get(m)!)
+    const closedPath = await putTex('mouth_closed', ringed.get(closedImg)!)
+    const halfPath = halfImg === closedImg ? closedPath : await putTex('mouth_half', ringed.get(halfImg)!)
+    const openPath = openImg === closedImg ? closedPath : await putTex('mouth_open', ringed.get(openImg)!)
     const frames = [closedPath, halfPath, openPath]
     const visemes = ['closed', 'half', 'open']
-    if (mRound) { frames.push(await putTex('mouth_round', fit(mRound))); visemes.push('round') }
-    if (mWide) { frames.push(await putTex('mouth_wide', fit(mWide))); visemes.push('wide') }
-    const smileTex = mSmile ? await putTex('mouth_smile', fit(mSmile)) : undefined
-    const poutTex = mPout ? await putTex('mouth_pout', fit(mPout)) : undefined
+    if (round) { frames.push(await putTex('mouth_round', round)); visemes.push('round') }
+    if (wide) { frames.push(await putTex('mouth_wide', wide)); visemes.push('wide') }
+    const smileTex = smile ? await putTex('mouth_smile', smile) : undefined
+    const poutTex = pout ? await putTex('mouth_pout', pout) : undefined
 
     mouthCompiled = {
-      rect: mouthBox,
+      rect: rung.rect,
       tex: closedPath,
       frames,
       visemes,
-      pivot: [Math.round(mouthBox.x + mouthBox.w / 2), Math.round(mouthBox.y + mouthBox.h * 0.25)],
+      pivot: [Math.round(mouthBox.x + mouthBox.w / 2), mouthPivotY ?? Math.round(mouthBox.y + mouthBox.h * 0.25)],
       zIndex: Math.max(...mouthParts.map((n) => n.layer.zIndex)),
       smileTex,
       poutTex,
@@ -369,10 +464,10 @@ export async function compileWithBudget(ir: RigIR, options: ImportOptions, px: P
   let browsCompiled: { rect: RectPx; tex: string; zIndex: number } | null = null
   if (browLayers.length > 0) {
     const bRect = clampBox(unionRect(browLayers.map((n) => n.rect)), cw, ch)
-    const merged = compositeIntoRect(browLayers.map((n) => ({ image: n.image, rect: n.rect })), bRect, px)
+    const rung = withClearRing([compositeIntoRect(browLayers.map((n) => ({ image: n.image, rect: n.rect })), bRect, px)], bRect, cw, ch, px)
     browsCompiled = {
-      rect: bRect,
-      tex: await putTex('brows', merged),
+      rect: rung.rect,
+      tex: await putTex('brows', rung.images[0]),
       zIndex: Math.max(...browLayers.map((n) => n.layer.zIndex)),
     }
   }
@@ -468,19 +563,20 @@ export async function compileWithBudget(ir: RigIR, options: ImportOptions, px: P
     emittedLids.add(n)
     const side = n.layer.role === 'eye_l_closed' ? 'L' : 'R'
     const id = sanitizeId(`lid_${side}`, usedIds)
-    const tex = await putTex(id, n.image)
+    const { images: [img], rect } = withClearRing([n.image], n.rect, cw, ch, px)
+    const tex = await putTex(id, img)
     const hide: Record<string, number> = {}
     if (hasSmileEye) hide.laugh = 1
     outLayers.push({
       id,
       texture: tex,
-      x: n.rect.x, y: n.rect.y, w: n.rect.w, h: n.rect.h,
+      x: rect.x, y: rect.y, w: rect.w, h: rect.h,
       group: 'head',
       depth: 0.12,
       role: `lid_${side}`,
       ...(Object.keys(hide).length ? { hide } : {}),
     })
-    mappedRoles[n.layer.id] = `lid_${side}`
+    if (!madeLids.has(n)) mappedRoles[n.layer.id] = `lid_${side}`
   }
 
   for (const n of work) {
@@ -555,11 +651,12 @@ export async function compileWithBudget(ir: RigIR, options: ImportOptions, px: P
       id = sanitizeId(n.layer.id, usedIds)
     }
 
-    const tex = await putTex(id, n.image)
+    const { images: [img], rect } = withClearRing([n.image], n.rect, cw, ch, px)
+    const tex = await putTex(id, img)
     const entry: Record<string, unknown> = {
       id,
       texture: tex,
-      x: n.rect.x, y: n.rect.y, w: n.rect.w, h: n.rect.h,
+      x: rect.x, y: rect.y, w: rect.w, h: rect.h,
       group,
       depth,
     }
@@ -810,13 +907,14 @@ export async function compileWithBudget(ir: RigIR, options: ImportOptions, px: P
   if (faceEmitted) score += 15
   if (eyeClipId.L && eyeClipId.R) score += 15
   if (hasIrisL && hasIrisR) score += 8
-  if (lidLayers.length >= 2) score += 8
+  if (lidLayers.length >= 2) score += madeLids.size ? 4 : 8  // lids made from the lashes count half
   if (mouthCompiled) score += 8
   if (browsCompiled) score += 3
   if (frontHairParts.length > 0) score += 3
   if (unmappedLayers.length > 0) score = Math.max(20, score - Math.min(15, unmappedLayers.length * 2))
 
   if (!faceEmitted) diagnostics.push({ level: 'warn', code: 'no-face', message: 'No dedicated face/head_base layer detected; head turns use inferred face box' })
+  if (madeLids.size) diagnostics.push({ level: 'info', code: 'made-lids', message: 'No closed-eye layers: the eyes close on their upper lash lines' })
   if (!eyeClipId.L && !eyeClipId.R) diagnostics.push({ level: 'info', code: 'no-split-eyes', message: 'Eyes are baked into face/head layer; blink will be subtle' })
 
   return {

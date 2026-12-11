@@ -394,3 +394,192 @@ export async function normalizeLayers(
   }
   return { canvas: [cw, ch], layers: out, fixes }
 }
+
+// ------------------------------------------------------------------------------------------- pairs, lids and mouths
+
+/** Where a layer that holds a pair (both eyes' whites, irises or lashes, both brows, both ears) divides, as canvas x:
+ *  the middle of the widest band of empty columns (alpha under 24) that has at least a sixth of the layer's alpha on
+ *  each side and its middle between `lo` and `hi` (the face's middle). Else `midX` (the face's midline) when each side
+ *  of it holds a fifth. null: the layer holds one thing */
+export function pairSplitX(img: DecodedImage, rect: RectPx, lo: number, hi: number, midX: number): number | null {
+  const { width: w, height: h, data } = img
+  const mass: number[] = new Array(w).fill(0)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0, o = y * w * 4 + 3; x < w; x++, o += 4) if (data[o] >= 24) mass[x] += data[o]
+  }
+  let total = 0
+  for (const m of mass) total += m
+  if (total <= 0) return null
+  let best: { at: number; width: number } | null = null
+  let left = 0
+  for (let x = 0; x < w;) {
+    if (mass[x] > 0) { left += mass[x++]; continue }
+    let e = x
+    while (e < w && mass[e] === 0) e++
+    const at = rect.x + (x + e) / 2, share = left / total
+    if (x > 0 && e < w && share >= 1 / 6 && share <= 5 / 6 && at >= lo && at <= hi && (!best || e - x > best.width)) best = { at, width: e - x }
+    x = e
+  }
+  if (best) return best.at
+  const mx = Math.round(midX - rect.x)
+  if (mx <= 0 || mx >= w) return null
+  let share = 0
+  for (let x = 0; x < mx; x++) share += mass[x]
+  share /= total
+  return share >= 0.2 && share <= 0.8 ? midX : null
+}
+
+/** a smooth arc through points (x, y): a parabola fitted by least squares, then again without the points far off it
+ *  (lash tips, a stray strand) */
+function fitArc(pts: [number, number][]): (x: number) => number {
+  const fit = (p: [number, number][]) => {
+    if (p.length < 3) {
+      const m = p.reduce((s, q) => s + q[1], 0) / Math.max(1, p.length)
+      return () => m
+    }
+    const x0 = p.reduce((s, q) => s + q[0], 0) / p.length  // centred, for a well-conditioned solve
+    let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, t0 = 0, t1 = 0, t2 = 0
+    for (const [px, y] of p) {
+      const x = px - x0, x2 = x * x
+      s0++; s1 += x; s2 += x2; s3 += x2 * x; s4 += x2 * x2; t0 += y; t1 += x * y; t2 += x2 * y
+    }
+    // [s4 s3 s2; s3 s2 s1; s2 s1 s0] [a b c] = [t2 t1 t0], by Cramer's rule
+    const det3 = (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) =>
+      a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+    const D = det3(s4, s3, s2, s3, s2, s1, s2, s1, s0)
+    if (Math.abs(D) < 1e-9) {
+      const m = t0 / s0
+      return () => m
+    }
+    const a = det3(t2, s3, s2, t1, s2, s1, t0, s1, s0) / D
+    const b = det3(s4, t2, s2, s3, t1, s1, s2, t0, s0) / D
+    const c = det3(s4, s3, t2, s3, s2, t1, s2, s1, t0) / D
+    return (x: number) => { const u = x - x0; return a * u * u + b * u + c }
+  }
+  const first = fit(pts)
+  const off = pts.map(([x, y]) => Math.abs(y - first(x))).sort((a, b) => a - b)
+  const cut = Math.max(2, 2 * off[Math.floor(off.length / 2)])
+  const kept = pts.filter(([x, y]) => Math.abs(y - first(x)) <= cut)
+  return kept.length >= 3 ? fit(kept) : first
+}
+
+/** A closed eye made from an open eye's lashes, for a package that draws none: the upper lash (the rows above
+ *  `lineY`, the line the open eye closes onto) laid down so that its lower edge follows a shallow downward arc along
+ *  that line, every column shifted as a whole so the lash keeps its thickness and its tips. null when under a fifth
+ *  of the columns have lash */
+export function lidFromLashes(img: DecodedImage, rect: RectPx, lineY: number, px: PixelBudget): { image: DecodedImage; rect: RectPx } | null {
+  const { width: w, data } = img
+  const line = lineY - rect.y, rows = Math.max(0, Math.min(img.height, Math.round(line)))
+  if (rows < 3) return null
+  const pts: [number, number][] = []
+  for (let x = 0; x < w; x++) {
+    for (let y = rows - 1; y >= 0; y--) if (data[(y * w + x) * 4 + 3] >= 96) { pts.push([x, y]); break }
+  }
+  if (pts.length < Math.max(3, w / 5)) return null
+  const edge = fitArc(pts)
+  const xa = pts[0][0], xb = pts[pts.length - 1][0], half = Math.max(1, (xb - xa) / 2), xm = (xa + xb) / 2
+  const sag = 0.04 * (xb - xa)  // a closed lid bows down a little
+  const shift: number[] = []
+  for (let x = 0; x < w; x++) {
+    const cx = Math.min(xb, Math.max(xa, x)), u = (cx - xm) / half
+    shift.push(Math.round(line - 1 + sag * (1 - u * u) - edge(cx)))
+  }
+  const lo = Math.min(...shift), hi = rows + Math.max(...shift)
+  const out = px.rgba('make', w, hi - lo)
+  for (let x = 0; x < w; x++) {
+    for (let y = 0; y < rows; y++) {
+      const s = (y * w + x) * 4
+      if (data[s + 3] === 0) continue
+      const d = ((y + shift[x] - lo) * w + x) * 4
+      out[d] = data[s]; out[d + 1] = data[s + 1]; out[d + 2] = data[s + 2]; out[d + 3] = data[s + 3]
+    }
+  }
+  const made: DecodedImage = { width: w, height: hi - lo, data: out }
+  const m = measureAlpha(made, 2)
+  if (!m.bbox) return null
+  return { image: cropImage(made, m.bbox, px), rect: { x: rect.x + m.bbox.x, y: rect.y + lo + m.bbox.y, w: m.bbox.w, h: m.bbox.h } }
+}
+
+/** An open mouth pressed toward its top edge: `k` of its height, the lips' upper line where it was (a half-open frame) */
+export function squashTowardTop(img: DecodedImage, k: number, px: PixelBudget): DecodedImage {
+  const nh = Math.max(2, Math.round(img.height * k))
+  const small = resizeImage(img, img.width, nh, px)
+  const out = px.rgba('make', img.width, img.height)
+  out.set(small.data.subarray(0, img.width * nh * 4))
+  return { width: img.width, height: img.height, data: out }
+}
+
+/** An open mouth closed: in each column only its upper edge, `t` px of it from the first opaque row down (where the
+ *  lips meet when it shuts), and the soft edge above */
+export function upperLipLine(img: DecodedImage, t: number, px: PixelBudget): DecodedImage {
+  const { width: w, height: h, data } = img
+  const out = px.rgba('make', w, h)
+  for (let x = 0; x < w; x++) {
+    let first = -1
+    for (let y = 0; y < h && first < 0; y++) if (data[(y * w + x) * 4 + 3] >= 96) first = y
+    if (first < 0) continue
+    for (let y = 0; y < Math.min(h, first + t); y++) {
+      const i = (y * w + x) * 4
+      out[i] = data[i]; out[i + 1] = data[i + 1]; out[i + 2] = data[i + 2]; out[i + 3] = data[i + 3]
+    }
+  }
+  return { width: w, height: h, data: out }
+}
+
+/** A closed mouth opened, for a package that draws it shut only: under the drawn line (`img`, its rows at the top of
+ *  the frame), across the middle three quarters of it, a rounded opening `depth` px deep at its middle, dark inside
+ *  with the tongue's lighter pink low in it; the drawn line stays on top as the upper lip. The frame is `img`'s width
+ *  and `h` tall */
+export function openFromLine(img: DecodedImage, h: number, depth: number, px: PixelBudget): DecodedImage {
+  const { width: w, height: lh, data } = img
+  const pts: [number, number][] = []
+  for (let x = 0; x < w; x++) {
+    for (let y = lh - 1; y >= 0; y--) if (data[(y * w + x) * 4 + 3] >= 96) { pts.push([x, y]); break }
+  }
+  const out = px.rgba('make', w, h)
+  if (pts.length >= 3) {
+    const edge = fitArc(pts)
+    const xa = pts[0][0], xb = pts[pts.length - 1][0], xm = (xa + xb) / 2, half = Math.max(1, (xb - xa) * 0.38)
+    const IN = [96, 30, 44], TONGUE = [222, 122, 132], RIM = [70, 24, 34]
+    for (let x = Math.ceil(xm - half); x <= Math.floor(xm + half); x++) {
+      if (x < 0 || x >= w) continue
+      const u = (x - xm) / half, dep = depth * Math.sqrt(Math.max(0, 1 - u * u))
+      const y0 = Math.max(0, Math.round(edge(x)) - 1)
+      for (let y = y0; y < Math.min(h, y0 + Math.ceil(dep) + 1); y++) {
+        const v = (y - y0) / Math.max(1, dep), a = Math.max(0, Math.min(1, y0 + dep - y))
+        if (a <= 0) continue
+        const tg = Math.max(0, Math.min(1, (v - 0.5) / 0.25)) * Math.max(0, Math.min(1, (0.8 - Math.abs(u)) / 0.2))
+        const rim = Math.max(0, Math.min(1, 1.6 - (y0 + dep - y)))  // the opening's lower edge, a thin darker line
+        const o = (y * w + x) * 4
+        for (let c = 0; c < 3; c++) out[o + c] = Math.round((IN[c] * (1 - tg) + TONGUE[c] * tg) * (1 - rim) + RIM[c] * rim)
+        out[o + 3] = Math.round(255 * a)
+      }
+    }
+  }
+  return compositeIntoRect([{ image: { width: w, height: h, data: out }, rect: { x: 0, y: 0, w, h } }, { image: img, rect: { x: 0, y: 0, w, h: lh } }], { x: 0, y: 0, w, h }, px)
+}
+
+/** whether the outer `ring` px of an image are all transparent */
+function edgeClear(img: DecodedImage, ring: number): boolean {
+  const { width: w, height: h, data } = img
+  for (let y = 0; y < h; y++) {
+    const inner = y >= ring && y < h - ring
+    for (let x = 0; x < w; x += inner && x === ring - 1 ? Math.max(1, w - 2 * ring + 1) : 1) {
+      if (data[(y * w + x) * 4 + 3]) return false
+    }
+  }
+  return true
+}
+
+/** The textures of one layer (its frames share its box) with a clear 2 px ring round them, within the canvas. The
+ *  player samples past a layer's box (the rest of a mesh cell) from its texture's edge and smaller mip levels, so a
+ *  texture cut tight against its content, as a PSD layer's bounds are, had that edge stretched into a pale block
+ *  beside a nose or under an eye. Unchanged when every edge is clear already */
+export function withClearRing(images: DecodedImage[], rect: RectPx, cw: number, ch: number, px: PixelBudget): { images: DecodedImage[]; rect: RectPx } {
+  if (images.every((img) => edgeClear(img, 2))) return { images, rect }
+  const x0 = Math.max(0, rect.x - 2), y0 = Math.max(0, rect.y - 2)
+  const out = { x: x0, y: y0, w: Math.min(cw, rect.x + rect.w + 2) - x0, h: Math.min(ch, rect.y + rect.h + 2) - y0 }
+  const made = new Map<DecodedImage, DecodedImage>()  // one frame used twice stays one image
+  for (const img of images) if (!made.has(img)) made.set(img, cropImage(img, { x: out.x - rect.x, y: out.y - rect.y, w: out.w, h: out.h }, px))
+  return { images: images.map((img) => made.get(img)!), rect: out }
+}

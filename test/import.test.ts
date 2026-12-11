@@ -8,7 +8,7 @@ import { LIMITS, readModel } from '../src/runtime/format.ts'
 import { unzip } from '../src/zip.ts'
 import { detectFormat, importModel, packLivLiv } from '../src/import.ts'
 import { imageSize, PixelBudget } from '../src/import/budget.ts'
-import { normalizeLayers } from '../src/import/geometry.ts'
+import { normalizeLayers, pairSplitX } from '../src/import/geometry.ts'
 import { parseK2d } from '../src/import/parsers/k2d.ts'
 import { parsePsd } from '../src/import/parsers/psd.ts'
 import { cliArgs, decodePngBytes, encodePngBytes, nodeImageOps } from '../scripts/import-to-livliv.mjs'
@@ -79,7 +79,7 @@ async function makeK2dBundle(size: [number, number], layers: { name: string; pat
 function makePsd(
   width: number,
   height: number,
-  layers: { name: string; left: number; top: number; w: number; h: number; rgba: [number, number, number, number]; rle?: boolean; channels?: [number, number][] }[],
+  layers: { name: string; left: number; top: number; w: number; h: number; rgba: [number, number, number, number]; rle?: boolean; channels?: [number, number][]; alpha?: (x: number, y: number) => number }[],
 ): Blob {
   const chunks: Uint8Array[] = []
   const pushU16 = (v: number) => { const b = new Uint8Array(2); new DataView(b.buffer).setUint16(0, v); chunks.push(b) }
@@ -129,6 +129,7 @@ function makePsd(
         const raw = new Uint8Array(2 + l.w * l.h)
         new DataView(raw.buffer).setUint16(0, 0) // Raw
         raw.fill(val, 2)
+        if (id === -1 && l.alpha) for (let y = 0; y < l.h; y++) for (let x = 0; x < l.w; x++) raw[2 + y * l.w + x] = l.alpha(x, y)
         chs.push({ id, bytes: raw })
       }
     }
@@ -666,6 +667,96 @@ describe('Layered part package importer (@livliv-dev/player/import)', () => {
     const vs = await importModel(vitaSide, { imageOps: testOps })
     assert.ok(vs.model.layers.some((l) => l.role === 'lid_L'), 'implicit eye_closed_left sidecar loaded as lid_L')
     assert.ok(vs.model.layers.some((l) => l.role === 'lid_R'), 'implicit eye_closed_right sidecar loaded as lid_R')
+  })
+
+  it('11. A PSD named by what each layer holds, both eyes, brows and ears on one layer each (#32)', async () => {
+    const two = (gapFrom: number, gapTo: number) => (x: number) => (x < gapFrom || x >= gapTo ? 255 : 0)
+    // bottom to top, the irises under the whites, as a package stacked by depth may have them
+    const layers = (mouth: { top: number; h: number }) => makePsd(400, 500, [
+      { name: 'back hair', left: 80, top: 30, w: 240, h: 300, rgba: [40, 40, 60, 255] },
+      { name: 'neck', left: 170, top: 250, w: 60, h: 60, rgba: [240, 210, 200, 255] },
+      { name: 'topwear', left: 110, top: 290, w: 180, h: 170, rgba: [90, 90, 160, 255] },
+      { name: 'bottomwear', left: 120, top: 460, w: 160, h: 40, rgba: [60, 60, 90, 255] },
+      { name: 'ears', left: 105, top: 150, w: 190, h: 40, rgba: [245, 205, 195, 255], alpha: two(15, 175) },
+      { name: 'face', left: 120, top: 80, w: 160, h: 190, rgba: [255, 228, 215, 255] },
+      { name: 'nose', left: 196, top: 185, w: 8, h: 10, rgba: [235, 200, 190, 255] },
+      { name: 'mouth', left: 180, top: mouth.top, w: 40, h: mouth.h, rgba: [200, 90, 100, 255] },
+      { name: 'irides', left: 145, top: 138, w: 110, h: 30, rgba: [60, 90, 200, 255], alpha: two(28, 82) },
+      { name: 'eyewhite', left: 135, top: 135, w: 130, h: 34, rgba: [250, 250, 250, 255], alpha: two(45, 85) },
+      { name: 'eyelash', left: 130, top: 128, w: 140, h: 12, rgba: [40, 20, 30, 255], alpha: two(52, 88) },
+      { name: 'eyebrow', left: 135, top: 112, w: 130, h: 6, rgba: [60, 40, 40, 255], alpha: two(45, 85) },
+      { name: 'front hair', left: 110, top: 60, w: 180, h: 60, rgba: [50, 50, 80, 255] },
+      { name: 'objects', left: 300, top: 400, w: 40, h: 40, rgba: [200, 180, 60, 255] },
+    ])
+    const res = await importModel(layers({ top: 220, h: 6 }), { imageOps: testOps, name: 'Layer names' })
+    const L = res.model.layers, at = (pred: (l: (typeof L)[number]) => boolean) => L.findIndex(pred)
+    assert.deepEqual(res.report.unmappedLayers, [])
+    assert.equal(res.report.score, 96)  // all but drawn closed eyes: the lids made from the lashes count half
+    for (const word of ['ears', 'eyebrow', 'irides', 'eyewhite', 'eyelash']) assert.ok(res.report.fixesApplied.some((f) => f.startsWith(`Split "${word}"`)), word)
+    // each eye: whites (the mask the iris is clipped by), then the iris, then the lashes; a closed lid under it
+    for (const s of ['L', 'R']) {
+      const eye = at((l) => l.id === `eye_${s}`), iris = at((l) => l.role === `iris_${s}`), lash = L.findLastIndex((l) => l.role === `eye_${s}`)
+      const lid = at((l) => l.role === `lid_${s}`)
+      assert.ok(lid >= 0 && lid < eye && eye < iris && iris < lash, `${s}: lid ${lid} eye ${eye} iris ${iris} lash ${lash}`)
+      assert.equal(L[iris].clip, `eye_${s}`)
+      assert.ok(L[eye].mask && L[iris].range![0] > 0)
+    }
+    const { eyes, brows, brow_lines: lines } = res.model.anchors
+    assert.equal(eyes!.length, 2)
+    assert.ok(eyes![0][2] < eyes![1][0] && eyes![1][0] < 200 + 20 && eyes![0][2] > 200 - 20)
+    assert.ok(brows && brows[0] && brows[1] && brows[0][2] < brows[1][0] && lines)
+    const roles = Object.values(res.report.mappedRoles)
+    assert.ok(roles.includes('head:ear_l') && roles.includes('head:ear_r') && roles.includes('body:clothes') && roles.includes('body:front_prop'))
+    assert.ok(res.report.diagnostics.some((d) => d.code === 'made-lids'))
+    // the lid lies on the line the open eye closes onto
+    const lidL = L.find((l) => l.role === 'lid_L')!, eyeL = L.find((l) => l.id === 'eye_L')!
+    assert.ok(Math.abs(lidL.y + lidL.h - eyeL.pivot![1]) <= 4, `${lidL.y + lidL.h} vs ${eyeL.pivot![1]}`)
+
+    // one shut mouth: the open frames are made below it, in a box grown to hold them; closed is the line itself
+    const decode = async (path: string) => testOps.decode(res.files.get(path)!)
+    const opaque = (img: { data: Uint8ClampedArray }) => { let n = 0; for (let i = 3; i < img.data.length; i += 4) if (img.data[i] > 0) n++; return n }
+    const mouth = L.find((l) => l.role === 'mouth')!
+    assert.deepEqual(mouth.visemes, ['closed', 'half', 'open'])
+    assert.equal(new Set(mouth.frames).size, 3)
+    assert.ok(mouth.y <= 220 && mouth.y + mouth.h > 226 + 10)
+    const [closed, half, open] = await Promise.all(mouth.frames!.map(decode))
+    assert.ok(opaque(closed) < opaque(half) && opaque(half) < opaque(open))
+
+    // one open mouth: closed and half-open are made from it
+    const res2 = await importModel(layers({ top: 212, h: 24 }), { imageOps: testOps })
+    const mouth2 = res2.model.layers.find((l) => l.role === 'mouth')!
+    assert.equal(new Set(mouth2.frames).size, 3)
+    assert.ok(res2.report.fixesApplied.includes('Made the closed and half-open mouth from the one open mouth drawn'))
+    const [c2, , o2] = await Promise.all(mouth2.frames!.map((p) => testOps.decode(res2.files.get(p)!)))
+    assert.ok(opaque(c2) < opaque(o2) / 3)
+
+    // every texture keeps a clear 2 px ring (the player samples past a layer's box from its edge), the solid face too
+    const face = L.find((l) => l.id === 'face')!, img = await decode(face.texture)
+    assert.deepEqual([face.w, face.h], [164, 194])
+    for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
+      const ring = x < 2 || y < 2 || x >= img.width - 2 || y >= img.height - 2
+      assert.equal(img.data[(y * img.width + x) * 4 + 3], ring ? 0 : 255)
+    }
+  })
+
+  it('pairSplitX: the widest empty band near the middle, else the midline for one joined piece; one eye stays whole', () => {
+    const img = (w: number, on: (x: number) => boolean) => {
+      const data = new Uint8ClampedArray(w * 4 * 4)
+      for (let y = 0; y < 4; y++) for (let x = 0; x < w; x++) if (on(x)) data[(y * w + x) * 4 + 3] = 255
+      return { width: w, height: 4, data }
+    }
+    const rect = (w: number) => ({ x: 100, y: 0, w, h: 4 })
+    // two eyes with a lower lash piece beside one: the wide band between the eyes, not the narrow one in an eye
+    const eyes = img(100, (x) => x < 30 || (x >= 33 && x < 40) || x >= 70)
+    assert.equal(pairSplitX(eyes, rect(100), 120, 180, 150), 155)
+    // the band must sit in the face's middle
+    assert.equal(pairSplitX(eyes, rect(100), 170, 180, -1), null)
+    // one piece across the middle: cut at the midline when each side holds a fifth
+    const joined = img(100, () => true)
+    assert.equal(pairSplitX(joined, rect(100), 120, 180, 150), 150)
+    assert.equal(pairSplitX(joined, rect(100), 120, 180, 110), null)
+    // one eye with no band wide enough on both sides: whole
+    assert.equal(pairSplitX(img(40, (x) => x < 34 || x >= 36), rect(40), 100, 140, -1), null)
   })
 
   it('10. detectFormat: every family by its manifest shape', async () => {
