@@ -6,7 +6,7 @@
 </p>
 
 <p align="center"><b>Nhân vật anime biết thở, chớp mắt và nói chuyện, ngay trên trang web của bạn.</b><br>
-Một trình phát WebGL2 nhỏ gọn. Vài dòng code, kèm sẵn 23 nhân vật để bắt đầu.</p>
+Một trình phát WebGL2 nhỏ gọn cho nhân vật LivLiv, VRM và PSD nhiều lớp. Vài dòng code, kèm sẵn 23 nhân vật để bắt đầu.</p>
 
 <p align="center">
   <a href="https://trendshift.io/repositories/338605?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-338605" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/338605/daily?language=TypeScript" alt="livliv-dev%2Fplayer | Trendshift" width="250" height="55"/></a><br>
@@ -23,7 +23,7 @@ Một trình phát WebGL2 nhỏ gọn. Vài dòng code, kèm sẵn 23 nhân vậ
 - **Nhỏ gọn.** WebGL2, không phụ thuộc thư viện ngoài, khoảng 57 KB sau khi nén gzip.
 - **Biết nói, biết bắt chước bạn.** Nhép môi theo microphone, audio hoặc video, và theo dõi khuôn mặt qua webcam. Cả hai chạy trong trình duyệt và chỉ được tải khi bạn dùng tới.
 - **Sống động.** Biết thở, chớp mắt, nhìn theo con trỏ chuột, tóc dài còn đung đưa. Cảm giác chuyển động chỉnh được ngay khi đang phát.
-- **Dễ hòa hợp.** Nhân vật LivLiv, VRM và PNGTuber dùng chung một API, còn nhân vật toàn thân thì đứng vững trên mặt đất.
+- **Dễ hòa hợp.** Nhân vật LivLiv, VRM, PNGTuber và PSD nhiều lớp dùng chung một API, còn nhân vật toàn thân thì đứng vững trên mặt đất. PSD nhiều lớp không cần rigging: mắt chớp và nhìn theo con trỏ chuột, đầu quay, miệng nói, và file chỉ nằm trong trình duyệt. [Thử với file của bạn →](https://livliv-dev.github.io/player/example/import.html)
 
 ## Bắt đầu nhanh
 
@@ -53,6 +53,18 @@ await startFaceTracking(player)
 ```
 
 Nhân vật VRM và PNGTuber đi qua `BodyPlayer`, cùng một API. Biểu cảm, hành động, cài đặt cảm giác, tư thế ghi lại và những thứ khác có trong [API.md](../API.md) (tiếng Anh); định dạng `.livliv` có trong [FORMAT.md](../FORMAT.md).
+
+### PSD nhiều lớp của riêng bạn
+
+```js
+import { Player } from '@livliv-dev/player'
+import { loadAny } from '@livliv-dev/player/import'
+
+const player = new Player(document.querySelector('canvas'))
+await loadAny(player, input.files[0])   // một file .psd nhiều lớp: phát được ngay
+```
+
+Đặt tên mỗi lớp theo thứ nó chứa (`front hair`, `back hair`, `eyewhite`, `irides`, `eyelash`, `eyebrow`, `mouth`, …, hoặc bằng tiếng Trung, tiếng Nhật hay tiếng Hàn) là trình phát tìm ra khuôn mặt. Không có lớp mắt nhắm thì nó khép mắt xuống hàng mi. Chỉ có một cái miệng thì nó tự làm ra các khẩu hình còn lại. Thư mục hoặc ZIP chứa các PNG bộ phận và file `.k2d` cũng dùng được, còn `packLivLiv()` lưu kết quả thành file `.livliv`. Mới có từ 0.7: cách đọc file có thể còn thay đổi trong các bản 0.7.x.
 
 ## Làm quen với dàn nhân vật
 
@@ -95,11 +107,11 @@ Nhân vật VRM và PNGTuber đi qua `BodyPlayer`, cùng một API. Biểu cảm
 
 Tải thẳng bằng URL: `https://livliv-dev.github.io/player/characters/<id>.livliv` (có CORS), hoặc chép thư mục của nhân vật trong [`characters/`](../characters/) đặt cạnh trang của bạn. [`index.json`](https://livliv-dev.github.io/player/characters/index.json) liệt kê tất cả. Mỗi nhân vật có một `cover.webp` để hiện trong lúc tải (tùy chọn `poster`), còn nhân vật toàn thân chọn khung hình bằng `player.view.fit`: `'frame'`, `'knee'` hoặc `'whole'`.
 
-Muốn nhân vật của riêng mình? Mang theo ảnh PNGTuber (hai ảnh là đủ) hoặc một VRM, hoặc tạo một nhân vật từ một bức ảnh trên [livliv.ai](https://livliv.ai) rồi tải file `.livliv` của nó.
+Muốn nhân vật của riêng mình? Mang theo một file PSD nhiều lớp, ảnh PNGTuber (hai ảnh là đủ) hoặc một VRM, hoặc tạo một nhân vật từ một bức ảnh trên [livliv.ai](https://livliv.ai) rồi tải file `.livliv` của nó.
 
 ## Có gì mới
 
-**0.6**: tóc dài đung đưa và nằm theo thân người, chớp mắt gọn gàng, cài đặt cảm giác đổi được ngay khi đang phát bằng `setTuning()`. File VRM xuất từ Blender cũng phát được. Trang viết cho 0.5 vẫn chạy như cũ. Xem chi tiết trong [changelog](../CHANGELOG.md) và [releases](https://github.com/livliv-dev/player/releases).
+**0.7**: PSD nhiều lớp của bạn phát được ngay. Mắt chớp và nhìn quanh, miệng nói, kể cả khi file chỉ có một cái miệng và không có mắt nhắm. Tai thú khẽ giật, má véo được, người xem bật tắt được các bộ phận, còn miệng nhép theo chữ của câu thoại (hiện chỉ tiếng Trung). Trang viết cho 0.6 vẫn chạy như cũ. Xem chi tiết trong [changelog](../CHANGELOG.md) và [releases](https://github.com/livliv-dev/player/releases).
 
 ## Do LivLiv làm ra
 

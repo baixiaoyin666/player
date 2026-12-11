@@ -6,7 +6,7 @@
 </p>
 
 <p align="center"><b>あなたの Web ページで、アニメキャラが息をして、まばたきして、しゃべります。</b><br>
-小さな WebGL2 プレイヤー。数行のコードで動き出して、キャラクター 23 体付き。</p>
+LivLiv・VRM・レイヤー分けした PSD のキャラクターを再生する、小さな WebGL2 プレイヤー。数行のコードで動き出して、キャラクター 23 体付き。</p>
 
 <p align="center">
   <a href="https://trendshift.io/repositories/338605?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-338605" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/338605/daily?language=TypeScript" alt="livliv-dev%2Fplayer | Trendshift" width="250" height="55"/></a><br>
@@ -23,7 +23,7 @@
 - **小さい**：WebGL2、依存なし、gzip で約 57 KB。
 - **しゃべるし、まねもする**：マイク・音声・動画に合わせて口パク、Web カメラで顔の動きをトラッキング。どちらもブラウザ内で動き、使うときだけ読み込みます。
 - **ちゃんと生きてる**：呼吸して、まばたきして、マウスを目で追って、長い髪が揺れます。動きの感じは再生中に調整できます。
-- **仲よくできる**：LivLiv・VRM・PNGTuber のキャラクターを同じ API で。全身キャラクターは地面にしっかり立ちます。
+- **仲よくできる**：LivLiv・VRM・PNGTuber・レイヤー分けした PSD のキャラクターを同じ API で。全身キャラクターは地面にしっかり立ちます。レイヤー分けした PSD はリギング不要：目はまばたきしてマウスを追い、顔は向きを変え、口はしゃべります。ファイルはブラウザの中だけで使われます。[自分のファイルで試す →](https://livliv-dev.github.io/player/example/import.html)
 
 ## クイックスタート
 
@@ -53,6 +53,18 @@ await startFaceTracking(player)
 ```
 
 VRM と PNGTuber は `BodyPlayer` で、API は同じです。表情、アクション、動きの設定、記録したポーズなどは [API.md](../API.md)（英語）に、`.livliv` 形式は [FORMAT.md](../FORMAT.md) にあります。
+
+### 自分のレイヤー分け PSD
+
+```js
+import { Player } from '@livliv-dev/player'
+import { loadAny } from '@livliv-dev/player/import'
+
+const player = new Player(document.querySelector('canvas'))
+await loadAny(player, input.files[0])   // レイヤー分けした .psd：すぐに動き出します
+```
+
+各レイヤーに中身どおりの名前を付けると（`front hair`、`back hair`、`eyewhite`、`irides`、`eyelash`、`eyebrow`、`mouth` など。中国語・日本語・韓国語でも OK）、プレイヤーが顔を見つけます。閉じた目のレイヤーがなければ、まつ毛に合わせて目を閉じます。口が 1 つだけなら、ほかの口の形を作ります。パーツ PNG のフォルダや ZIP、`.k2d` も使えて、`packLivLiv()` で結果を `.livliv` として保存できます。0.7 で入ったばかりなので、ファイルの読み方は 0.7.x のうちに変わることがあります。
 
 ## キャラクター紹介
 
@@ -95,11 +107,11 @@ VRM と PNGTuber は `BodyPlayer` で、API は同じです。表情、アクシ
 
 URL でそのまま読み込めます：`https://livliv-dev.github.io/player/characters/<id>.livliv`（CORS 付き）。[`characters/`](../characters/) のフォルダをページの横にコピーしても使えます。一覧は [`index.json`](https://livliv-dev.github.io/player/characters/index.json) にあります。各キャラクターには `cover.webp` があり、読み込み中に表示できます（`poster` オプション）。全身キャラクターの表示範囲は `player.view.fit` で `'frame'`・`'knee'`・`'whole'` から選べます。
 
-自分のキャラクターも使えます。PNGTuber の画像（2 枚あれば OK）や VRM を持ってくるか、[livliv.ai](https://livliv.ai) で 1 枚の絵から作って `.livliv` をダウンロードしてください。
+自分のキャラクターも使えます。レイヤー分けした PSD、PNGTuber の画像（2 枚あれば OK）、VRM を持ってくるか、[livliv.ai](https://livliv.ai) で 1 枚の絵から作って `.livliv` をダウンロードしてください。
 
 ## 新しくなったこと
 
-**0.6**：長い髪が揺れて、体にかかった髪は体と一緒に動くように。まばたきはきれいに閉じ、動きの設定は `setTuning()` で再生中に変えられます。Blender から書き出した VRM も再生できます。0.5 向けに書いたページはそのまま動きます。詳しくは[変更履歴](../CHANGELOG.md)と [Releases](https://github.com/livliv-dev/player/releases) へ。
+**0.7**：レイヤー分けした PSD がそのまま動きます。口が 1 つだけで閉じた目がないファイルでも、目はまばたきして視線を動かし、口はしゃべります。動物の耳がぴくっと動き、ほっぺをつまめて、見る人がパーツをオン・オフでき、口はセリフの文字に合わせて動きます（今は中国語のみ）。0.6 向けに書いたページはそのまま動きます。詳しくは[変更履歴](../CHANGELOG.md)と [Releases](https://github.com/livliv-dev/player/releases) へ。
 
 ## LivLiv がつくっています
 

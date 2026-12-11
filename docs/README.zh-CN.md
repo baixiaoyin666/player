@@ -6,7 +6,7 @@
 </p>
 
 <p align="center"><b>让二次元角色在你的网页上呼吸、眨眼、开口说话。</b><br>
-一个小巧的 WebGL2 播放器。几行代码，先送你 23 个角色。</p>
+一个小巧的 WebGL2 播放器，能播 LivLiv、VRM 和分层 PSD 角色。几行代码，先送你 23 个角色。</p>
 
 <p align="center">
   <a href="https://trendshift.io/repositories/338605?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-338605" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/338605/daily?language=TypeScript" alt="livliv-dev%2Fplayer | Trendshift" width="250" height="55"/></a><br>
@@ -23,7 +23,7 @@
 - **小巧**：WebGL2，零依赖，gzip 后约 57 KB。
 - **会说话，也会学你**：跟着麦克风、音频或视频对口型，用摄像头跟着你的脸动。都在浏览器里跑，用到才加载。
 - **活灵活现**：会呼吸、会眨眼、会看你的鼠标，长头发还会甩。手感可以边播边调。
-- **合得来**：LivLiv、VRM、PNGTuber 角色一套接口；全身角色稳稳站在地上。
+- **合得来**：LivLiv、VRM、PNGTuber 和分层 PSD 角色一套接口；全身角色稳稳站在地上。分层 PSD 不用绑定：眼睛会眨、会跟着你的鼠标看，头会转，嘴会说话，文件也只留在浏览器里。[用你自己的文件试试 →](https://livliv-dev.github.io/player/example/import.html)
 
 ## 快速开始
 
@@ -53,6 +53,18 @@ await startFaceTracking(player)
 ```
 
 VRM 和 PNGTuber 走 `BodyPlayer`，接口一样。表情、动作、手感设置、录下的姿态这些，都在 [API.md](../API.md)（英文）；`.livliv` 格式见 [FORMAT.md](../FORMAT.md)。
+
+### 你自己的分层 PSD
+
+```js
+import { Player } from '@livliv-dev/player'
+import { loadAny } from '@livliv-dev/player/import'
+
+const player = new Player(document.querySelector('canvas'))
+await loadAny(player, input.files[0])   // 一个分层 .psd：马上就能动
+```
+
+每个图层按画的内容命名（`front hair`、`back hair`、`eyewhite`、`irides`、`eyelash`、`eyebrow`、`mouth`……，用中文、日文或韩文也行），播放器就能找到脸。没有闭眼图层，它会让眼睛闭到睫毛上；只有一张嘴，它会补出其他嘴型。部件 PNG 的文件夹或 ZIP、`.k2d` 也能用，`packLivLiv()` 能把结果存成 `.livliv`。这是 0.7 新加的：读取文件的方式在 0.7.x 里还可能变。
 
 ## 认识一下大家
 
@@ -98,12 +110,12 @@ VRM 和 PNGTuber 走 `BodyPlayer`，接口一样。表情、动作、手感设�
 里有完整列表。每个角色都带一张 `cover.webp`，加载时可以先显示（`poster` 选项）；全身角色用 `player.view.fit` 选取景：
 `'frame'`、`'knee'` 或 `'whole'`。
 
-想要自己的角色？带上 PNGTuber 的图（两张就够）或 VRM；也可以在 [livliv.ai](https://livliv.ai) 用一张图做一个，下载它的 `.livliv`。
+想要自己的角色？带上分层 PSD、PNGTuber 的图（两张就够）或 VRM；也可以在 [livliv.ai](https://livliv.ai) 用一张图做一个，下载它的 `.livliv`。
 
 ## 最近更新
 
-**0.6**：长头发会甩，搭在身上的头发跟着身体走，眨眼干干净净，手感能用 `setTuning()` 边播边调。Blender 导出的 VRM 也能播了。给
-0.5 写的页面不用改。详细内容看 [更新日志](../CHANGELOG.md) 和 [Releases](https://github.com/livliv-dev/player/releases)。
+**0.7**：你的分层 PSD 能直接播了。眼睛会眨、会跟着看，嘴会说话，哪怕文件里只有一张嘴、没有闭眼。兽耳会抖，脸颊能捏，看的人能开关部件，嘴型还能跟着台词的字走（目前只支持中文）。给
+0.6 写的页面不用改。详细内容看 [更新日志](../CHANGELOG.md) 和 [Releases](https://github.com/livliv-dev/player/releases)。
 
 ## LivLiv 出品
 

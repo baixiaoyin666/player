@@ -6,7 +6,7 @@
 </p>
 
 <p align="center"><b>Anime characters that breathe, blink and talk, right on your web page.</b><br>
-A small WebGL2 player. A few lines of code, and 23 characters to start with.</p>
+A small WebGL2 player for LivLiv, VRM and layered PSD characters. A few lines of code, and 23 characters to start with.</p>
 
 <p align="center">
   <a href="https://trendshift.io/repositories/338605?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-338605" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/338605/daily?language=TypeScript" alt="livliv-dev%2Fplayer | Trendshift" width="250" height="55"/></a><br>
@@ -23,7 +23,7 @@ A small WebGL2 player. A few lines of code, and 23 characters to start with.</p>
 - **Small.** WebGL2, no dependencies, about 57 KB gzipped.
 - **Talks and copies you.** Lip sync from a mic, audio or video, and webcam face tracking. Both run in the browser and load only when you use them.
 - **Feels alive.** It breathes, blinks, looks at your pointer, and its long hair swings. You can tune the feel while it plays.
-- **Plays well with others.** LivLiv, VRM and PNGTuber characters on one API, plus full-body characters that stand on the ground.
+- **Plays well with others.** LivLiv, VRM, PNGTuber and layered PSD characters on one API, plus full-body characters that stand on the ground. A layered PSD needs no rigging: its eyes blink and follow your pointer, its head turns, its mouth talks, and the file stays in the browser. [Try it with your own file →](https://livliv-dev.github.io/player/example/import.html)
 
 ## Quick start
 
@@ -55,9 +55,20 @@ await startFaceTracking(player)
 VRM and PNGTuber characters go through `BodyPlayer`, same API. Expressions, actions, feel settings, recorded poses and
 the rest are in [API.md](API.md); the `.livliv` format is in [FORMAT.md](FORMAT.md).
 
-Layered characters made with other tools (a folder or ZIP of part PNGs, a `.k2d` or a layered `.psd`) play on `Player`
-through `@livliv-dev/player/import`: `loadAny(player, source)`. It is experimental: the formats it reads and how it
-reads them may change in 0.7.x.
+### Your own layered PSD
+
+```js
+import { Player } from '@livliv-dev/player'
+import { loadAny } from '@livliv-dev/player/import'
+
+const player = new Player(document.querySelector('canvas'))
+await loadAny(player, input.files[0])   // a layered .psd: it plays right away
+```
+
+Name each layer by what it holds (`front hair`, `back hair`, `eyewhite`, `irides`, `eyelash`, `eyebrow`, `mouth`, …,
+or the same in 中文, 日本語 or 한국어) and the player finds the face. With no closed-eye layer, it closes the eyes onto
+their lashes. With one mouth, it makes the others. A folder or ZIP of part PNGs and a `.k2d` work too, and
+`packLivLiv()` saves the result as a `.livliv`. New in 0.7: how files are read may still change in 0.7.x.
 
 ## Meet the cast
 
@@ -103,14 +114,15 @@ from [`characters/`](characters/) next to your page. [`index.json`](https://livl
 lists them all. Each has a `cover.webp` to show while it loads (the `poster` option), and full-body characters pick
 their shot with `player.view.fit`: `'frame'`, `'knee'` or `'whole'`.
 
-Want your own? Bring a PNGTuber (two pictures) or a VRM, or make one from a single picture on [livliv.ai](https://livliv.ai)
-and download its `.livliv`.
+Want your own? Bring a layered PSD, a PNGTuber (two pictures) or a VRM, or make one from a single picture on
+[livliv.ai](https://livliv.ai) and download its `.livliv`.
 
 ## What's new
 
-**0.6**: long hair swings and rests on the body, blinks close cleanly, and feel settings change live with
-`setTuning()`. VRM files from Blender play too. Pages written for 0.5 just work. Everything is in the
-[changelog](CHANGELOG.md) and the [releases](https://github.com/livliv-dev/player/releases).
+**0.7**: your layered PSD plays. Its eyes blink and follow, its mouth talks, even from a file with one mouth and no
+closed eyes. Animal ears twitch and cheeks can be pinched, viewers switch parts on and off, and the mouth follows the
+words it says (Chinese for now). Pages written for 0.6 just work. Everything is in the [changelog](CHANGELOG.md) and
+the [releases](https://github.com/livliv-dev/player/releases).
 
 ## Made by LivLiv
 
